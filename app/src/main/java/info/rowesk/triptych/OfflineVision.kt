@@ -90,21 +90,73 @@ internal class OfflineVision(context: Context) : Closeable {
     }
 }
 
-internal suspend fun Trip.analyse(previews: Collection<Preview>): Map<String, Signals> {
-    val cache = imports.analysis
+internal data class LocalScan(
+    val readable: List<Candidate>,
+    val versions: Map<String, String>,
+    val features: Map<String, Signals>
+)
+
+private fun Trip.localPreview(item: Candidate, prepared: Preview?): Preview {
+    val photo = item.photo
+    if (prepared == null) check(resolver.measure(photo).digest == item.digest)
+    val current = resolver.jpeg(photo, 512, 82)
+    if (prepared == null) return Preview(photo, current)
+    check(current.contentEquals(prepared.jpeg))
+    return prepared
+}
+
+internal suspend fun Trip.analyse(
+    pool: List<Candidate>, approved: Map<String, Preview>,
+    cache: MutableMap<String, Signals> = imports.analysis
+): LocalScan {
     return withContext(Dispatchers.IO) {
-        val result = mutableMapOf<String, Signals>()
+        val versions = mutableMapOf<String, String>()
+        val features = mutableMapOf<String, Signals>()
         var worker: OfflineVision? = null
+        var unavailable = false
         try {
-            for ((index, preview) in previews.withIndex()) {
-                tick("Comparing faces and scenes", index, previews.size)
-                val signals = cache.getOrPut(preview.digest) {
-                    val engine = worker ?: OfflineVision(app).also { worker = it }
-                    engine.read(preview)
+            for ((index, item) in pool.withIndex()) {
+                tick("Comparing faces and scenes", index, pool.size)
+                val uri = item.photo.uri
+                val preview = try { localPreview(item, approved[uri]) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { continue }
+                versions[uri] = preview.digest
+                ensureActive()
+                try {
+                    val cached = cache[preview.digest]
+                    if (cached != null) features[uri] = cached
+                    else if (!unavailable) {
+                        val engine = worker ?: OfflineVision(app).also { worker = it }
+                        val signals = engine.read(preview)
+                        ensureActive()
+                        cache[preview.digest] = signals
+                        features[uri] = signals
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: LinkageError) { unavailable = true }
+                catch (_: Exception) {
+                    // A bad frame can fail independently of model initialisation.
+                    if (worker == null) unavailable = true
                 }
-                result[preview.photo.uri] = signals
             }
         } finally { worker?.close() }
-        result
+        LocalScan(pool.filter { it.photo.uri in versions }, versions, features)
     }
 }
+
+// Reopen all picks and swaps after ranking, even on a cache hit. The 512px
+// digest binds each skipped original to the actual JPEG used for inference.
+internal suspend fun Trip.verifyLocal(result: Album, versions: Map<String, String>) =
+    withContext(Dispatchers.IO) {
+        val frames = result.moments.flatMap { it.frames }
+        frames.forEachIndexed { index, frame ->
+            tick("Checking access", index, frames.size)
+            val photo = frame.photo
+            val digest = try { Preview(photo, resolver.jpeg(photo, 512, 82)).digest }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+            if (digest == null || digest != versions[photo.uri])
+                throw ReviewError("A photo changed or is unavailable. Check access and select it again.")
+        }
+    }

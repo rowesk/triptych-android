@@ -8,7 +8,7 @@ The standard app defaults to local selection. Settings offers optional API revie
 - Google ML Kit image labelling 17.0.9 describes broad subjects. Classifications are approximate. A painted face can look real and distant people can disappear.
 - Google LiteRT 1.4.1 runs the [MediaPipe MobileNet V3 Small image embedder, float32 v1](https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite). The unmodified 224 × 224 RGB model ships as [scene.tflite](../app/src/main/assets/scene.tflite), SHA-256 `bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40`. Its metadata credits MediaPipe under [Apache 2.0](../app/src/main/assets/scene-license.txt).
 
-Triptych reads approved previews one at a time. It caches successful measurements in the current import by preview digest so cancelled runs can reuse them. Completing or discarding the import clears the cache. If model analysis fails, Triptych uses the previous picker and shows a notice. The user can still edit the album.
+Triptych reads previews one at a time. It caches successful measurements by preview digest so cancelled scans can reuse them. The editor keeps the last local selection’s analysis in memory for fast previews. If model analysis fails, Triptych uses the previous picker and shows a notice. The user can still edit the album.
 
 The picker keeps pins, removes exact duplicates and scores the remaining photos using light, detail, resolution and faces. It favours an establishing view and a closing view for multi-day albums of at least eight pictures. Each selection updates the best visual match for each remaining photo. The score penalises repeated subjects, crowded dates and similar shots. The picker measures clipped highlights and shadows, tonal range, the concentration of detail, its position and busy edges. These signals adjust ranking without excluding an image by themselves. A high-contrast object can attract the score even when it is not the subject.
 
@@ -16,9 +16,27 @@ Story order keeps dates and outings in sequence. A new day or a gap over 90 minu
 
 Each unselected photo can belong to just one pick. Weak matches leave empty slots. Up to six alternatives appear per pick.
 
-The existing shortlist still runs before the models. For trips over 200 photos, choose **Include all eligible photos** to consider the remaining candidates. The 5,000-photo maximum has not been performance-tested with these models.
+## Shortlist and local review
 
-## Story edit check
+The default grid prepares up to 200 previews. The offline picker also checks eligible photos outside the grid, including additional takes from a burst. You can switch that off. It skips unreadable files, exact duplicates, exclusions and changed photos awaiting approval. It does not add suspected private images from outside the shortlist automatically. The separate paid review still uses only approved previews. **Prepare all eligible previews** expands the grid for inspection and can change the cost of a paid review.
+
+## Refining an album
+
+After local model selection, open **Refine**. Old drafts, manual albums, API results and selections made when the models failed have no local analysis attached. Their existing editing tools still work.
+
+- Shrinking keeps a subset of the current picks. Growing keeps their relative order. Moving the slider back to its starting count restores the starting selection. Pins set the minimum size.
+- Styles change the score. Postcards favours views, Family album favours groups and Little details favours close subjects. Trip story rewards coverage of different outings and parts of long outings. Candid moments uses activity labels and smiles, which can also occur in posed shots.
+- **Try another edit** reduces the scores of unpinned picks from the previous preview. Strong favourites can survive. Different directions can produce the same set.
+- **Hidden gems** offers up to eight good unused shots, with a preference for missed outings. When there are none, the button stays hidden. At 100 picks, adding a gem replaces an unpinned photo.
+- **Apply** checks access to picks before committing. The previous selection, pins and style remain available through Undo. Leaving without applying discards the preview.
+
+The app retains source references and basic measurements for the current local draft. If Android closes the process, opening Refine rebuilds scene and face analysis from available originals. Large selections can take time. Android may revoke access to some picker files. The 5,000-photo limit has scope tests but has not had a full device performance run.
+
+## Whole trip check
+
+An Android 15 ARM64 emulator in airplane mode analysed 281 photos from the two development sets. Across seven 20-photo edits, 15 distinct picks came from beyond the initial 200 previews. All seven edits differed on this set. Ranking took 157 ms total with measurements already in memory. The test including fixture reads, analysis, verification and ranking ran in 13.4 seconds. This excludes Gallery import and saving. Run `WholeTripTest` with the private Italy fixture described below and the `italy` argument to reproduce it. Without that argument the test uses the bundled 81 photos.
+
+## Earlier story edit check
 
 On 25 December 2026 the Android 15 ARM64 emulator ran the standard build in airplane mode with Wi-Fi and mobile data disabled. The 81-photo Amalfi fixture yielded 20 picks across 18 take groups and 22 swaps. The 200-photo Italy fixture yielded 20 picks across 18 research labels and 51 swaps. Eight Amalfi picks and seven Italy picks differed from the previous offline selection. The fixture runs took 5.2 and 7.1 seconds including preparation, excluding Gallery import and saving. These are development runs on familiar fixtures. A scene count cannot tell us which edit a person prefers.
 

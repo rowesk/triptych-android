@@ -6,9 +6,12 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class PreviousEdit(val album: Album, val pins: Set<String>, val slot: Int)
+internal data class PreviousEdit(val album: Album, val pins: Set<String>, val slot: Int,
+    val direction: Direction, val removed: Set<String>)
 
 internal class EditorState {
+    var refinement by mutableStateOf<Refinement?>(null)
+    var removed = emptySet<String>()
     var pins by mutableStateOf(emptySet<String>())
     var digests = emptyMap<String, String>()
     var pool = emptyList<Photo>()
@@ -24,6 +27,9 @@ internal class EditorState {
     var navigatingTo by mutableStateOf<Int?>(null)
 
     fun reset() {
+        refinement?.close()
+        refinement = null
+        removed = emptySet()
         pins = emptySet()
         digests = emptyMap()
         pool = emptyList()
@@ -73,6 +79,7 @@ internal fun Trip.finishManual() {
 
 internal fun Trip.editorBack(): Boolean {
     when {
+        page == Step.RESULTS && editor.refinement?.open == true -> cancelRefine()
         page == Step.APPROVE && editor.manual -> {
             editor.manual = false
             editor.manualChoices = emptyList()
@@ -109,20 +116,26 @@ internal fun Trip.discardPreview() {
 }
 
 // Update the grid and undo history only if the draft write succeeded.
-private fun Trip.edit(next: Album, focus: Int, message: String, pins: Set<String> = editor.pins,
-                      before: Int = focus, undoing: Boolean = false): Boolean {
+internal fun Trip.edit(next: Album, focus: Int, message: String, pins: Set<String> = editor.pins,
+                      before: Int = focus, undoing: Boolean = false,
+                      direction: Direction = editor.refinement?.applied ?: Direction(),
+                      removed: Set<String> = editor.removed): Boolean {
     if (folder.isNotEmpty() || copies.isNotEmpty()) {
         error = "Open the saved album and choose Edit as new first."
         return false
     }
-    val previous = PreviousEdit(album, editor.pins, before)
+    val previous = PreviousEdit(album, editor.pins, before, editor.refinement?.applied ?: Direction(), editor.removed)
     val position = next.order.indexOf(focus)
     val oldPosition = album.order.indexOf(focus)
     album = next
     editor.pins = pins
+    editor.refinement?.applied = direction
+    editor.removed = removed - next.pickIds()
     if (!remember()) {
         album = previous.album
         editor.pins = previous.pins
+        editor.refinement?.applied = previous.direction
+        editor.removed = previous.removed
         return false
     }
     editor.undo = if (undoing) null else previous
@@ -167,7 +180,8 @@ internal fun Trip.remove() {
     val position = album.order.indexOf(slot)
     val next = album.removePick(slot, editor.pins)
     editor.pool = (editor.pool + album.moments[slot].frames.map { it.photo }).distinctBy { it.uri }
-    edit(next, next.order[position.coerceAtMost(next.moments.lastIndex)], "Photo removed.", before = slot)
+    edit(next, next.order[position.coerceAtMost(next.moments.lastIndex)], "Photo removed.", before = slot,
+        removed = editor.removed + album.moments[slot].pick.photo.uri)
 }
 
 internal fun Trip.move(from: Int, to: Int) {
@@ -177,7 +191,8 @@ internal fun Trip.move(from: Int, to: Int) {
 
 internal fun Trip.undoEdit() {
     val last = editor.undo ?: return
-    edit(last.album, last.slot, "Change undone.", last.pins, undoing = true)
+    edit(last.album, last.slot, "Change undone.", last.pins, undoing = true,
+        direction = last.direction, removed = last.removed)
 }
 
 internal fun Trip.useCandidate() {

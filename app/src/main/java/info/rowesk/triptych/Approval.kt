@@ -42,7 +42,7 @@ private class ApprovalGroups(t: Trip) {
     private val groups = mapOf(
         ViewGroup.PREVIEWS to prepared,
         ViewGroup.APPROVED to prepared.filterNot { it.uri in t.excluded },
-        ViewGroup.EXCLUDED to prepared.filter { it.uri in t.excluded },
+        ViewGroup.EXCLUDED to all.filter { it.uri in t.excluded },
         ViewGroup.SKIPPED to t.imports.skipped.map { it.photo },
         ViewGroup.DUPLICATES to t.imports.duplicates,
         ViewGroup.UNREADABLE to t.imports.unreadable,
@@ -67,6 +67,14 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
     val approved = groups[ViewGroup.APPROVED].size
     val excluded = groups[ViewGroup.EXCLUDED].size
     val skipped = groups[ViewGroup.SKIPPED].size
+    var includeSkipped by rememberSaveable { mutableStateOf(true) }
+    val localPool = remember(groups, imports.blocked, imports.eligible, imports.digests) {
+        imports.localCandidates(groups[ViewGroup.APPROVED].mapTo(hashSetOf()) { it.uri },
+            t.excluded, true)
+    }
+    val extra = localPool.count { it.photo.uri !in groups.previews }
+    val localCount = if (imports.measured.isEmpty()) approved
+        else localPool.size - if (includeSkipped) 0 else extra
     val privateCount = groups[ViewGroup.PRIVATE].size
     val changed = groups[ViewGroup.CHANGED].size
     var group by rememberSaveable { mutableStateOf(ViewGroup.PREVIEWS) }
@@ -94,13 +102,21 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
         onDismissRequest = { replace = false },
         title = { Text("Replace your selection?") },
         text = { Text("This replaces your editable picks. Saved albums stay in Gallery.") },
-        confirmButton = { Link("Replace selection") { replace = false; t.pickOnDevice() } },
+        confirmButton = { Link("Replace selection") { replace = false; t.pickOnDevice(includeSkipped) } },
         dismissButton = { Link("Cancel") { replace = false } }
     )
     @Composable fun pickButton() {
         Column {
-            Action("Pick on this phone", approved > 0) {
-                if (t.hasDraft) replace = true else t.pickOnDevice()
+            if (extra > 0) {
+                Row(Modifier.fillMaxWidth().toggleable(includeSkipped, role = Role.Checkbox) {
+                    includeSkipped = it
+                }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(includeSkipped, null)
+                    Text("Include ${photoCount(extra)} beyond the shortlist offline", Modifier.weight(1f))
+                }
+            }
+            Action("Pick on this phone", localCount > 0) {
+                if (t.hasDraft) replace = true else t.pickOnDevice(includeSkipped)
             }
             if (quote != null && !quote.finished) {
                 Link("Review with ${t.provider.title}") { confirm = true }
@@ -110,7 +126,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         // Keep the button in the scroll area when text or the error banner needs the space.
-        val pinButton = maxHeight >= 340.dp * LocalDensity.current.fontScale
+        val pinButton = maxHeight >= (if (extra > 0) 440.dp else 340.dp) * LocalDensity.current.fontScale
         Column {
             LazyVerticalGrid(PhotoCells(130.dp, photos.size), Modifier.weight(1f), state = grid,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -118,16 +134,17 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label(if (imports.full) "02  /  Full review" else "02  /  Your shortlist")
-                        Text("$approved approved · $excluded excluded · $skipped skipped",
+                        Text(if (extra > 0) "${photoCount(localCount)} for offline selection"
+                            else "$approved included · $excluded excluded",
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = Bold)
-                        AlbumSize(t)
+                        AlbumSize(t, if (includeSkipped) localPool else null)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 Link(if (group == ViewGroup.PREVIEWS) "Show groups" else group.label) { filters = true }
                             }
                             Box(Modifier.weight(1f)) { Link("Choose manually") { t.startManual() } }
                         }
-                        if (approved == 0) BodyCopy("Restore a preview or choose your own photos.", true)
+                        if (localCount == 0) BodyCopy("Restore a preview or choose your own photos.", true)
                         else BodyCopy("Compare faces, scenes and sharpness offline. Tap a photo to inspect or pin it.", true)
                         if (t.temporaryAccess) BodyCopy("Android may ask you to choose some originals again if you leave. Keep this trip open until you save.", true)
                         if (privateCount > 0 && group != ViewGroup.PRIVATE)
@@ -139,10 +156,12 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                                 group = ViewGroup.CHANGED
                             }
                         if (imports.full || skipped > 0) {
-                            Link(if (imports.full) "Use the shortlist" else "Include all eligible photos") { changeScope() }
-                            if (!imports.full) BodyCopy("Checking all ${photoCount(imports.eligible.size)} may take several minutes and use more battery.", true)
+                            Link(if (imports.full) "Use the shortlist" else "Prepare all eligible previews") { changeScope() }
                         }
-                        if (quote != null) ReviewRecovery(t,quote)
+                        if (quote != null) {
+                            BodyCopy("Paid review uses only the $approved approved previews.", true)
+                            ReviewRecovery(t,quote)
+                        }
                         if (BuildConfig.CLOUD_AVAILABLE) Link("AI settings") { t.addKey(Step.APPROVE) }
                         if (!pinButton) pickButton()
                         when (group) {
@@ -204,7 +223,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
 
     if (filters) ApprovalDialog({ filters = false }) {
         Title("Your ", "photos", 30)
-        BodyCopy("Groups can overlap. Only approved photos can be picked.", true)
+        BodyCopy("Groups can overlap. Skipped photos are outside the preview shortlist.", true)
         ViewGroup.entries.forEach { option ->
             val count = groups[option].size
             if (count > 0 || option == ViewGroup.PREVIEWS) {
@@ -284,7 +303,7 @@ private fun InspectPhoto(t: Trip, groups: ApprovalGroups, photo: Photo, close: (
             Picture(photo, frame, 900, true, "Local photo")
             Text(photo.time.caption(), fontWeight = Bold)
             BodyCopy(groups.reasons[uri] ?: "This looks like a duplicate. Pin it to use this copy instead.")
-            if (excluded) Action("Remove exclusion") { close(); t.exclude(photo) }
+            Action(if (excluded) "Remove exclusion" else "Exclude photo") { close(); t.exclude(photo) }
         }
         if (!excluded) {
             BodyCopy("Pin an approved photo to keep it in your album.", true)

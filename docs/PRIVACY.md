@@ -4,7 +4,7 @@ This guide covers Triptych for Android. In **Help and privacy**, you can find th
 
 ## Choosing photos
 
-**Pick on this phone** compares approved photos locally. The standard build has internet permission for optional reviews. Google ML Kit may send [SDK diagnostics and usage metrics](https://developers.google.com/ml-kit/terms). The offline-only build removes Android internet permission. Google ML Kit face detection and labelling and a MobileNet model run on the phone. Triptych keeps eye and smile probabilities, face detail scores, labels and image embeddings in memory while choosing photos. It does not identify people or save face templates. The bundled SDKs may store local runtime state.
+**Pick on this phone** compares photos locally. By default it includes eligible photos outside the preview shortlist. Turn that option off to limit it to approved previews. The standard build has internet permission for optional reviews. Google ML Kit may send [SDK diagnostics and usage metrics](https://developers.google.com/ml-kit/terms). The offline-only build removes Android internet permission. Google ML Kit face detection and labelling and a MobileNet model run on the phone. Triptych keeps eye and smile probabilities, face detail scores, labels and image embeddings in memory while choosing and refining photos. It does not identify people or save face templates. The bundled SDKs may store local runtime state.
 
 Use the Android photo picker for individual images. To search by date, allow Triptych to see photos in Android Settings. If you allow selected photos only, searches and suggestions can miss other images. Your provider may download cloud photos when Triptych opens them.
 
@@ -24,7 +24,7 @@ When you confirm a paid review, Triptych sends the approved previews as still JP
 
 ## Private storage and shared copies
 
-Triptych keeps work in progress and the last selection in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, suggested choices and explanations, edits, album names and records of saved copies. Android app backup is disabled.
+Triptych keeps work in progress and the last selection in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, suggested choices and explanations, edits, album names and records of saved copies. For the latest on-device edit, Triptych also keeps a list of source links, dates, fingerprints, dimensions and basic light and focus scores. These let it rebuild the edit from the originals after a restart. Replacing the selection or using **Forget all selections** removes the list. Android app backup is disabled.
 
 Saving creates full-size copies under `Pictures/Triptych`. Those copies may carry location tags, capture times, motion and other camera details. Your gallery or cloud backup service may sync them.
 

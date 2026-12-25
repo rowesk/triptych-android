@@ -1,6 +1,5 @@
 package info.rowesk.triptych
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -58,21 +57,27 @@ internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>, target:
     }, byDate = true, shortOf = target.takeIf { picks.size < it })
 }
 
-internal fun Trip.pickOnDevice() = work("Choosing highlights on this phone", true) {
+internal fun Trip.pickOnDevice(includeSkipped: Boolean = true) = work("Choosing highlights on this phone", true) {
     val approved = selected.associateBy { it.photo.uri }
-    val readings = imports.measured
+    val pool = imports.localCandidates(approved.keys, excluded, includeSkipped)
     val pinned = imports.pins
     val target = imports.target
-    val signals = try { analyse(approved.values) }
-    catch (e: CancellationException) { throw e }
-    catch (_: Exception) { emptyMap() }
-    catch (_: LinkageError) { emptyMap() }
+    if (pinned.size > target) throw ReviewError("Increase the album size or unpin some photos.")
+    val scan = analyse(pool, approved)
+    if (!scan.versions.keys.containsAll(pinned))
+        throw ReviewError("A pinned photo changed or is unavailable. Select it again or unpin it.")
+    if (scan.readable.isEmpty()) throw ReviewError("No photos available. Check access and select them again.")
+    val ml = scan.features.isNotEmpty() && scan.features.keys.containsAll(pinned)
+    val candidates = if (ml) scan.readable.filter { it.photo.uri in scan.features } else scan.readable
     val result = withContext(Dispatchers.Default) {
-        val eligible = readings.filter { it.photo.uri in approved }
-        if (signals.isEmpty()) onDeviceAlbum(eligible, pinned, target)
-        else curatedAlbum(eligible, pinned, target, signals)
+        if (ml) curatedAlbum(candidates, pinned, target, scan.features)
+        else onDeviceAlbum(candidates, pinned, target)
     }
-    verifySources(result.moments.flatMap { it.frames }.map { approved.getValue(it.photo.uri) }, local = true)
-    acceptResult(result)
-    if (signals.isEmpty()) error = "Scene analysis was unavailable. These picks use light, detail and timing only."
+    verifyLocal(result, scan.versions)
+    if (ml) acceptLocal(result, candidates, scan.features) else acceptResult(result)
+    val missed = pool.size - candidates.size
+    if (!ml || missed > 0) error = listOfNotNull(
+        if (ml) null else "Scene analysis was unavailable. These picks use light, detail and timing only.",
+        if (missed > 0) "Left out $missed because they changed or could not be analysed." else null
+    ).joinToString(" ")
 }

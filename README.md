@@ -18,12 +18,20 @@ Choose photos or a range of dates, then tap **Album size**. Start with 20, choos
 
 Tap **Pick on this phone** to see your highlights in story order. Switch to **By date** for the original timeline. If there aren’t enough strong shots, you’ll get fewer. You can add more up to 100 from your library. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
 
+Tap **Refine** on a new on-device selection to see the whole edit. Drag the size slider, try a different style or ask for more people, places or candid moments. **Try another edit** favours different photos and keeps your pins. **Hidden gems** offers overlooked moments you can add and pin. Tap **Apply** to keep the preview or **Cancel** to return to your previous selection. You can undo an applied edit.
+
 **Save to a new album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share individual photos or send the whole trip as a single HTML gallery that opens offline.
 
 <p align="center">
   <img src="docs/screens/ml-approve.webp" width="31%" alt="Approve 81 photos for offline selection">
-  <img src="docs/screens/ml-results.webp" width="31%" alt="Twenty picks in story order">
+  <img src="docs/screens/edit-results.webp" width="31%" alt="Twenty picks in story order">
   <img src="docs/screens/ml-compare.webp" width="31%" alt="Two alternative views of Positano">
+</p>
+
+<p align="center">
+  <img src="docs/screens/edit-refine.webp" width="31%" alt="Preview a shorter album with a pinned picture">
+  <img src="docs/screens/edit-styles.webp" width="31%" alt="Choose a style and a preference">
+  <img src="docs/screens/edit-gems.webp" width="31%" alt="Add an overlooked photo and pin it">
 </p>
 
 These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip.

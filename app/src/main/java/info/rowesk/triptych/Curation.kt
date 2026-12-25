@@ -49,7 +49,10 @@ internal data class Signals(val vector: FloatArray, val labels: Set<String>, val
 
 private val scenicRoles = setOf("place","evening")
 
-private class Shot(val candidate: Candidate, val signals: Signals) {
+private const val OUTING_GAP = 90 * 60_000L
+
+private class Shot(val candidate: Candidate, val signals: Signals, direction: Direction = Direction(),
+                   previous: Set<String> = emptySet()) {
     val photo = candidate.photo
     val day = photo.time.takeIf { it > 0 }?.localDate()
     val topic = if (candidate.light < 85 && signals.subject in setOf("streets","coast","landscape")) "evening" else signals.subject
@@ -62,6 +65,9 @@ private class Shot(val candidate: Candidate, val signals: Signals) {
     val quality = signals.composition.score + candidate.quality().let { it.coerceAtMost(2.65) + .22*(it-2.65).coerceAtLeast(0.0) } +
         if (topic != "people") 0.0 else .50 + signals.faces.map { it.score }.average() +
             min(0.0,signals.faces.minOf { it.score }) * .45
+    val rank = quality + direction.bonus(role, signals) - (if (photo.uri in previous) .48 else 0.0)
+    var outing: Int? = null
+    var chapter: Int? = null
     var nearest = 0.0
     var neighbour: Shot? = null
     var proximity = 0.0
@@ -107,6 +113,18 @@ private class Shot(val candidate: Candidate, val signals: Signals) {
     }
 }
 
+// Use the full timeline so omitting intermediate frames cannot split an outing.
+private fun markOutings(dated: List<Shot>) {
+    var outing = 0
+    var previous: Shot? = null
+    for (shot in dated) {
+        if (previous == null || previous.day != shot.day || shot.photo.time - previous.photo.time > OUTING_GAP)
+            outing++
+        shot.outing = outing
+        previous = shot
+    }
+}
+
 // Bound reordering to nearby frames in one outing. Optimise the whole
 // sequence within each window, rather than choosing the next frame greedily.
 private fun sequence(picks: List<Shot>, opening: Shot?, closing: Shot?): List<Shot> {
@@ -114,7 +132,7 @@ private fun sequence(picks: List<Shot>, opening: Shot?, closing: Shot?): List<Sh
     val outings = mutableListOf<MutableList<Shot>>()
     for (shot in picks.sortedWith(compareBy(photoOrder) { it.photo })) {
         val prev = outings.lastOrNull()?.last()
-        if (prev == null || prev.day != shot.day || shot.photo.time-prev.photo.time > 90*60_000L)
+        if (prev == null || prev.day != shot.day || shot.photo.time-prev.photo.time > OUTING_GAP)
             outings.add(mutableListOf())
         outings.last().add(shot)
     }
@@ -180,34 +198,58 @@ private fun sequence(picks: List<Shot>, opening: Shot?, closing: Shot?): List<Sh
 // Update each candidate against only the newest pick. Even a full 5,000-photo
 // review needs at most n × target comparisons and no pairwise similarity matrix.
 internal suspend fun curatedAlbum(
-    approved: List<Candidate>, pins: Set<String>, target: Int, features: Map<String, Signals>
+    approved: List<Candidate>, pins: Set<String>, target: Int, features: Map<String, Signals>,
+    direction: Direction = Direction(), previous: Set<String> = emptySet()
 ): Album {
     require(target in 1..MAX_PICKS)
+    val context = currentCoroutineContext()
+    context.ensureActive()
     val pool = approved.sortedByDescending { it.photo.uri in pins }.distinctBy { it.digest }
-        .map { Shot(it, features.getValue(it.photo.uri)) }
+        .map {
+            context.ensureActive()
+            Shot(it, features.getValue(it.photo.uri), direction, previous)
+        }
     val pinned = pool.filter { it.photo.uri in pins }
     if (pinned.size > target) throw ReviewError("You pinned more photos than fit. Increase the album size or unpin some photos.")
     val remaining = pool.filter { it !in pinned && it.candidate.light in 6..249 && it.candidate.focus > 1 }.toMutableList()
     val picks = mutableListOf<Shot>()
     val days = mutableMapOf<java.time.LocalDate,Int>()
     val topics = mutableMapOf<String,Int>()
+    val covered = mutableSetOf<Int>()
+    val dated = pool.filter { it.day != null }.sortedBy { it.photo.time }
+    val chapters = mutableSetOf<Int>()
+    if (direction.style == AlbumStyle.STORY) {
+        markOutings(dated)
+        // Prefer a beginning, middle and end even when a day is one continuous
+        // outing. Split long outings by elapsed time, never by the number of takes.
+        for ((outing, shots) in dated.groupBy { it.outing!! }) {
+            val start = shots.first().photo.time
+            val duration = shots.last().photo.time - start
+            val parts = (duration / (40 * 60_000L) + 1).coerceAtMost(3)
+            shots.forEach { it.chapter = outing * 3 + ((it.photo.time - start) * parts / (duration + 1)).toInt() }
+        }
+    }
     suspend fun add(shot: Shot) {
         currentCoroutineContext().ensureActive()
         picks += shot
         remaining.remove(shot)
         shot.day?.let { days[it] = days.getOrDefault(it,0)+1 }
         shot.topic?.let { topics[it] = topics.getOrDefault(it,0)+1 }
-        remaining.forEach { it.compare(shot) }
+        shot.outing?.let { covered += it }
+        shot.chapter?.let { chapters += it }
+        remaining.forEachIndexed { i, other ->
+            if (i % 64 == 0) context.ensureActive()
+            other.compare(shot)
+        }
     }
     for (pin in pinned) add(pin)
     // Prefer a clear establishing view and a closing view, but never invent
     // a chronology for undated pictures or override a pin.
-    val dated = pool.filter { it.day != null }.sortedBy { it.photo.time }
     val scenic = setOf("landscape","coast","architecture","streets","boats","evening")
     val window = (dated.size / 12).coerceIn(1, 12)
     fun anchor(frames: List<Shot>): Shot? = frames.filter {
         it in remaining && !it.duplicate && it.topic in scenic && it.quality >= 1.65
-    }.maxByOrNull { it.quality - it.proximity - .55*it.nearest }
+    }.maxByOrNull { it.rank - it.proximity - .55*it.nearest }
     var opening: Shot? = null
     var closing: Shot? = null
     if (target >= 8 && dated.size >= target && dated.first().day != dated.last().day) {
@@ -225,7 +267,9 @@ internal suspend fun curatedAlbum(
             val topicCount = topics[it.topic] ?: 0
             val dayCount = days[it.day] ?: 0
             val variety = if (it.topic == null) 0.0 else if (topicCount == 0) .45 else -.18*sqrt(topicCount.toDouble())
-            it.quality + variety - .33*sqrt(dayCount.toDouble()) -
+            val newOuting = if (it.outing != null && it.outing !in covered) .95 else 0.0
+            val newChapter = if (it.chapter != null && it.chapter !in chapters) .60 else 0.0
+            it.rank + newOuting + newChapter + variety - .33*sqrt(dayCount.toDouble()) -
                 .60*it.proximity - 2.4*it.repeatedView - 2.6*max(0.0,it.nearest-.35)
         } ?: break
         add(best)
@@ -234,6 +278,7 @@ internal suspend fun curatedAlbum(
     val alternatives = remaining.groupBy { it.neighbour }
     val story = sequence(picks, opening, closing)
     return Album(story.mapIndexed { index, pick ->
+        context.ensureActive()
         val reason = when {
             pick in pinned -> "You pinned this photo."
             pick == opening && pick == story.first() -> "An early view to set the scene."
@@ -246,10 +291,74 @@ internal suspend fun curatedAlbum(
                 (it.nearest >= .82 || (it.day != null && abs(it.photo.time-pick.photo.time) <= 1_800_000 &&
                     (it.nearest >= .60 || (it.nearest >= .51 && it.topic != null && it.topic == pick.topic))) ||
                     (it.day == null && it.nearest >= .68))
-        }.sortedByDescending {
+        }.map {
+            context.ensureActive()
             val repeat = adjacent.maxOfOrNull { neighbour -> neighbour.signals.similarity(it.signals) } ?: 0.0
-            it.nearest*3 + it.quality - max(0.0,repeat-.4)
-        }.take(6)
+            it to (it.nearest*3 + it.quality - max(0.0,repeat-.4))
+        }.sortedByDescending { it.second }.take(6).map { it.first }
         Moment(listOf(Frame(pick.photo,reason)) + swaps.map { Frame(it.photo,"Similar framing or subject to this pick.") })
     }, shortOf = target.takeIf { picks.size < it })
+}
+
+// Compare only with actual picks (including manual swaps) and earlier suggestions.
+// A similar take can still make a useful swap, but it isn't a hidden gem.
+internal suspend fun hiddenGems(
+    approved: List<Candidate>, features: Map<String, Signals>, album: Album
+): List<Frame> {
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    val selected = album.moments.mapTo(hashSetOf()) { it.pick.photo.uri }
+    val pool = approved.sortedByDescending { it.photo.uri in selected }.distinctBy { it.digest }
+        .mapNotNull {
+            context.ensureActive()
+            Shot(it, features[it.photo.uri] ?: return@mapNotNull null)
+        }
+    val picks = pool.filter { it.photo.uri in selected }
+    // Without the current picks' embeddings we can't rule out repeated views.
+    if (picks.size != selected.size) return emptyList()
+    markOutings(pool.filter { it.day != null }.sortedBy { it.photo.time })
+    val remaining = pool.filter {
+        it.photo.uri !in selected && it.candidate.light in 20..235 && it.candidate.focus >= 5 &&
+            it.quality >= 1.9 && it.signals.composition.clipping < .65 &&
+            (it.topic != "people" || it.signals.faces.none { face -> face.score < -.3 })
+    }.toMutableList()
+    val covered = mutableSetOf<Int>()
+    val topics = mutableSetOf<String>()
+    val picksDated = picks.isNotEmpty() && picks.all { it.day != null }
+    fun cover(pick: Shot) {
+        pick.outing?.let { covered += it }
+        pick.topic?.let { topics += it }
+        remaining.removeAll { shot ->
+            context.ensureActive()
+            val similarity = shot.signals.similarity(pick.signals)
+            shot.nearest = max(shot.nearest, similarity)
+            val close = shot.day != null && pick.day != null && abs(shot.photo.time - pick.photo.time) < 900_000
+            if (close) shot.proximity = 1.0
+            shot.candidate.sameScene(pick.candidate) || similarity >= .82 || (close && similarity >= .62)
+        }
+    }
+    picks.forEach { cover(it) }
+    val result = mutableListOf<Frame>()
+    while (result.size < 8) {
+        context.ensureActive()
+        val best = remaining.maxByOrNull {
+            val missed = if (it.outing != null && it.outing !in covered) 1.2 else 0.0
+            val variety = if (it.topic != null && it.topic !in topics) .45 else 0.0
+            it.quality + missed + variety - .65*it.proximity - 2.4*max(0.0, it.nearest-.3)
+        } ?: break
+        val reason = when {
+            best.outing != null && best.outing !in covered && picksDated ->
+                "This part of the trip is missing from your album."
+            best.nearest < .35 && picks.isNotEmpty() -> "A different view from the photos in your album."
+            best.signals.composition.separation > .6 && best.signals.composition.edgePull < .15 ->
+                "The detail stands out against a quieter background."
+            best.topic == "people" && best.signals.faces.any { (it.smile ?: 0f) > .78f } ->
+                "A smile stood out in this frame."
+            else -> "This photo scored well for light and detail."
+        }
+        result += Frame(best.photo, reason)
+        remaining.remove(best)
+        cover(best)
+    }
+    return result
 }

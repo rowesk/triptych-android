@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = if (wide) 1080.dp else 620.dp).fillMaxSize()) {
             if (page != Step.WELCOME && !working) {
-                val home = (page == Step.RESULTS && !t.editor.browsing) || page == Step.SAVED
+                val home = (page == Step.RESULTS && !t.editor.browsing && t.editor.refinement?.open != true) || page == Step.SAVED
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Link(stringResource(if (home) R.string.find_home else R.string.find_back)) { t.back() }

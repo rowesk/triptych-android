@@ -100,6 +100,7 @@ private class GridDrag {
                 FilterChip(!album.byDate, { t.sort(false) }, { Text("Story") })
                 FilterChip(album.byDate, { t.sort(true) }, { Text("By date") })
             }
+            if (t.editor.refinement != null) Link("Refine") { t.openRefine() }
             if (count < MAX_PICKS) Link("Add photo") { t.editor.browsing = true }
             val receipt = t.reviewState.receipt
             if (receipt.isNotBlank()) {
@@ -121,6 +122,11 @@ private class GridDrag {
 
 @Composable fun Results(t: Trip) {
     val editor = t.editor
+    val refinement = editor.refinement
+    if (refinement?.open == true) {
+        RefineScreen(t, refinement)
+        return
+    }
     if (editor.browsing) {
         LocalPicker(t)
         return

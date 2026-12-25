@@ -6,7 +6,8 @@ import org.json.JSONObject
 // Preserve the version 1 format. Parse a complete record before touching the current project.
 internal data class Project(
     val album: Album, val name: String, val folder: String, val copies: Map<Int, String>,
-    val pins: Set<String>, val digests: Map<String, String>, val export: JSONObject?
+    val pins: Set<String>, val digests: Map<String, String>, val export: JSONObject?,
+    val recipe: EditRecipe? = null
 ) {
     fun encode(): String {
         val moments = JSONArray()
@@ -23,7 +24,7 @@ internal data class Project(
             .put("shortOf", album.shortOf).put("moments",moments).put("copies",JSONObject(copies.mapKeys { it.key.toString() }))
             .put("pins",JSONArray(pins.intersect(uris)))
             .put("digests",JSONObject(digests.filterKeys { it in uris }))
-            .put("export",export).toString()
+            .put("export",export).put("recipe",recipe?.encode()).toString()
     }
 
     companion object {
@@ -65,7 +66,8 @@ internal data class Project(
             require(seen.containsAll(pins))
             val hashes = json.optJSONObject("digests")
             val digests = seen.mapNotNull { uri -> hashes?.optString(uri)?.takeIf { it.isNotBlank() }?.let { uri to it } }.toMap()
-            return Project(album,json.get("name") as String,folder,copies,pins,digests,json.optJSONObject("export"))
+            return Project(album,json.get("name") as String,folder,copies,pins,digests,json.optJSONObject("export"),
+                json.optJSONObject("recipe")?.let { runCatching { EditRecipe.decode(it) }.getOrNull() })
         }
     }
 }

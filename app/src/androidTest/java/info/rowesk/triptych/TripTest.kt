@@ -397,4 +397,72 @@ class TripTest {
         click("Add photo")
         ui.runOnIdle { assertTrue(trip.editor.browsing) }
     }
+    @Test fun refineWithoutRescanningOrLosingPins() {
+        val photos = names.indices.filter { it % 2 == 0 }.map(::seed)
+        ui.runOnIdle {
+            trip.transport = { _, _ -> error("Unexpected network request") }
+            trip.pick(photos)
+        }
+        onScreen(Step.APPROVE)
+        ui.runOnIdle { trip.imports.target = 8 }
+        click("Pick on this phone")
+        onScreen(Step.RESULTS)
+        val first = trip.album
+        val pin = first.moments.first().pick.photo.uri
+        val state = checkNotNull(trip.editor.refinement)
+        val originalFeatures = state.features
+        fun ready() {
+            ui.waitUntil(12000) { state.open && !state.busy }
+            ui.waitForIdle()
+        }
+        ui.runOnIdle { trip.open(0); trip.togglePin() }
+        click("Refine")
+        ready()
+        capture("refine")
+        ui.onNodeWithContentDescription("One fewer photo").performClick()
+        ready()
+        assertEquals(7,state.preview.moments.size)
+        assertTrue(pin in state.preview.pickIds())
+        assertTrue(first.pickIds().containsAll(state.preview.pickIds()))
+        ui.onNodeWithText("Highlights · Balanced").performScrollTo().performClick()
+        capture("styles")
+        ui.onNodeWithText("Postcards").performScrollTo().performClick()
+        ui.onNodeWithText("Places").performScrollTo().performClick()
+        click("Preview")
+        ready()
+        assertEquals(AlbumStyle.POSTCARD,state.direction.style)
+        ui.onNodeWithText("Try another edit").performScrollTo().performClick()
+        ready()
+        assertTrue(pin in state.preview.pickIds())
+        assertEquals(first,trip.album)
+        val gem = state.gems.first().photo.uri
+        ui.onNodeWithText("Hidden gems").performScrollTo().performClick()
+        capture("gems")
+        ui.onAllNodesWithText("Add and pin")[0].performClick()
+        ready()
+        assertTrue(gem in state.preview.pickIds() && gem in state.pins)
+        assertSame(originalFeatures,state.features)
+        click("Apply")
+        onScreen(Step.RESULTS)
+        assertFalse(state.open)
+        assertEquals(setOf(pin,gem),trip.editor.pins)
+        val committed = trip.album
+        val next = ui.runOnIdle { Trip(trip.app).apply { restore() } }
+        ui.waitUntil(10000) { next.progress.isBlank() }
+        assertEquals(committed,next.album)
+        ui.runOnIdle { next.openRefine() }
+        ui.waitUntil(30000) { next.progress.isBlank() && next.editor.refinement?.busy != true }
+        assertTrue(next.error,next.editor.refinement?.open == true)
+        assertEquals(state.direction,next.editor.refinement?.direction)
+        ui.runOnIdle { next.back() }
+        assertEquals(committed,next.album)
+        click("Undo")
+        assertEquals(first,trip.album)
+        assertEquals(setOf(pin),trip.editor.pins)
+        click("Refine")
+        ui.runOnIdle { trip.resizeEdit(12); trip.resizeEdit(2); trip.back() }
+        assertEquals(first,trip.album)
+        assertFalse(state.open)
+    }
+
 }

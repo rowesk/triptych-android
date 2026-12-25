@@ -143,7 +143,8 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun project() = Project(album,name,folder,copies,editor.pins,editor.digests,saving.toJson())
+    private fun project() = Project(album,name,folder,copies,editor.pins,editor.digests,saving.toJson(),
+        editor.refinement?.let { EditRecipe(it.id,it.applied,editor.removed) })
 
     // A pending MediaStore row must never be published if commit failed.
     private fun storeDraft(encoded: String): Boolean {
@@ -182,20 +183,23 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     }
 
     // The previous project and its grants remain usable until the new record is durable.
-    internal suspend fun acceptResult(result: Album) {
+    internal suspend fun acceptResult(result: Album, state: Refinement? = null) {
         val keep = result.moments.flatMap { it.frames }.mapTo(mutableSetOf()) { it.photo.uri }
         val pins = imports.pins.intersect(result.moments.map { it.pick.photo.uri }.toSet())
         val next = Project(result,result.suggestedName(),"",emptyMap(),pins,
-            imports.digests.filterKeys { it in keep },null)
+            imports.digests.filterKeys { it in keep },null,
+            state?.let { EditRecipe(it.id,it.applied,emptySet()) })
         val success = withContext(storage) {
             if (imports.direct.isNotEmpty()) retain(keep)
             val encoded = next.encode()
             Project.decode(encoded)
-            storeDraft(encoded)
+            if (state != null) writePool(state)
+            storeDraft(encoded).also { if (it) prunePools(state?.id) }
         }
         if (!success) throw ReviewError("Free some space and reopen your picks.")
         install(next)
         beginEditSession()
+        editor.refinement = state
         discardImport()
         Reminders.cancel(app)
         go(Step.RESULTS)
@@ -204,7 +208,14 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     private suspend fun readProject() {
         val raw = prefs.getString("draft",null) ?: return
         val parsed = withContext(storage) { Project.decode(raw) }
+        val state = withContext(storage) { parsed.recipe?.let { readPool(it) } }
         install(parsed)
+        if (state != null) {
+            editor.refinement = state
+            editor.removed = parsed.recipe?.removed.orEmpty()
+            editor.pool = state.candidates.map { it.photo }
+            editor.digests = state.candidates.associate { it.photo.uri to it.digest } + editor.digests
+        }
     }
 
     fun restore() {
@@ -320,6 +331,10 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         hasImport = true
     }
 
+    internal suspend fun retainEdits(uris: Set<String>) = withContext(storage) {
+        retain(uris)
+    }
+
     private fun retain(uris: Set<String>): Boolean {
         val retained = resolver.persistedUriPermissions.mapTo(hashSetOf()) { it.uri.toString() }
         var complete = true
@@ -354,6 +369,8 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         editor.manual = false
         editor.manualChoices = emptyList()
         val keep = album.moments.flatMap { it.frames }.mapTo(hashSetOf()) { it.photo.uri }
+        // Keep existing grants for the local pool while this draft can be refined.
+        editor.refinement?.candidates?.mapTo(keep) { it.photo.uri }
         // Finish explicit deletion even if the activity closes immediately.
         CoroutineScope(storage).launch {
             manifest.delete()
@@ -366,6 +383,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     fun clearProject() {
         if (progress.isNotEmpty()) return
         prefs.edit { clear() }
+        CoroutineScope(storage).launch { prunePools(null) }
         reviewState.reset()
         saving.reset()
         sharing.reset()

@@ -26,7 +26,7 @@ internal fun suggestedSize(photos: List<Candidate>, pins: Set<String>): Int {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun AlbumSize(t: Trip) {
+@Composable internal fun AlbumSize(t: Trip, localPool: List<Candidate>? = null) {
     val state = t.imports
     var open by rememberSaveable { mutableStateOf(false) }
     Link("Album size · ${state.target}") { open = true }
@@ -34,7 +34,7 @@ internal fun suggestedSize(photos: List<Candidate>, pins: Set<String>): Int {
     var entry by rememberSaveable { mutableStateOf(state.target.toString()) }
     val target = entry.toIntOrNull()
     val valid = target != null && target in 1..MAX_PICKS
-    val photos = remember(t.previews, t.excluded) {
+    val photos = localPool ?: remember(t.previews, t.excluded) {
         val included = t.selected.mapTo(hashSetOf()) { it.photo.uri }
         state.measured.filter { it.photo.uri in included }
     }

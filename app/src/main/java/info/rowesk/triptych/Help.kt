@@ -58,6 +58,7 @@ internal fun diagnosticCode(page: Step): String = "TRIP-" + page.name
     if (enabled) ReminderSummary(t, help = true)
     Heading(R.string.help_ai)
     BodyCopy(stringResource(R.string.help_review))
+    BodyCopy("Open Refine after picking on this phone. Try another size, style or preference, or look for hidden gems. Pins stay in every edit. Apply keeps the new album and Undo restores the previous one.")
     if (BuildConfig.CLOUD_AVAILABLE) BodyCopy("Settings lets you add a session key for optional AI review. Only confirming a review sends previews and relative trip days to the chosen provider. Your account pays for each request.")
     Heading(R.string.help_remember)
     BodyCopy(stringResource(R.string.help_local))
