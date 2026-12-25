@@ -3,19 +3,19 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download the latest Android release</a></strong>
+  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych 0.8.0 for Android</a></strong>
   &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
   &nbsp; · &nbsp; <a href="https://rowesk.info/triptych">Try the demo</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
-<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
+<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; 54.8 MB &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
 
 ## The holiday edit
 
 You took twelve photos of the same view, three of lunch and one blurry picture of your friends that you absolutely want to keep. Pin that one. Triptych can help you choose the rest.
 
-This branch previews [Triptych 0.8.0](docs/ALBUM-FIRST.md). The download above still points to the latest published release.
+New in [0.8.0](docs/ALBUM-FIRST.md) · Preview your trip before saving, choose a cover and compare individual swaps. You can install this update over 0.7.0.
 
 **Find your holiday.** Search by date, narrow the trip by place or choose photos from Gallery. Tap a picture to pin it. Untick anything you want to leave out. For large trips, choose whether Triptych should consider every eligible photo or just the shortlist. You can also choose every picture yourself.
 
@@ -43,13 +43,13 @@ This branch previews [Triptych 0.8.0](docs/ALBUM-FIRST.md). The download above s
   <img src="docs/screens/flow-saved.webp" width="31%" alt="Share the saved album">
 </p>
 
-These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip. See also [date search](docs/screens/flow-dates.webp), [comparing an edit](docs/screens/flow-preview.webp) and [photos worth another look](docs/screens/flow-gems.webp).
+These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip. See also [date search](docs/screens/flow-dates.webp), [album size and pins](docs/screens/flow-adjust.webp), [fine-tuning](docs/screens/flow-tune.webp), [comparing an edit](docs/screens/flow-preview.webp) and [photos worth another look](docs/screens/flow-gems.webp).
 
 ## How it chooses
 
 Triptych runs bundled Google ML Kit models on the photos in your chosen pool. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. Triptych checks for lost detail in highlights and shadows, distracting edges and repeated views. It keeps outings in order and mixes wide views, people and details within each outing. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
 
-From **Optional AI review** on Home, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. The **Suggest** button still runs locally.
+From **Optional AI review** on Home, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. You can still tap **Suggest** to pick photos on your phone.
 
 The standard build has internet permission. The optional offline-only build removes it. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md) · [How the picker works and where it struggles](docs/OFFLINE.md)
 
@@ -81,6 +81,7 @@ The tests use 81 generated images and the bundled models. Provider tests use a r
 - [Local picks](app/src/main/java/info/rowesk/triptych/OnDevice.kt) ranks the approved photos and finds alternatives.
 - [Scene analysis](app/src/main/java/info/rowesk/triptych/OfflineVision.kt) runs the models. [Curation](app/src/main/java/info/rowesk/triptych/Curation.kt) ranks moments and alternatives.
 - [Album tools](app/src/main/java/info/rowesk/triptych/AlbumTools.kt) show style previews. [Editing](app/src/main/java/info/rowesk/triptych/Refinement.kt) reuses the trip analysis when you change size or style.
+- [Album preview](app/src/main/java/info/rowesk/triptych/AlbumPreview.kt) displays each full photo and keeps the cover crop separate.
 - [Album saving](app/src/main/java/info/rowesk/triptych/Save.kt) handles interrupted copies and retries.
 - [Font licences](app/src/main/assets/font-licenses.txt) cover the bundled typefaces.
 

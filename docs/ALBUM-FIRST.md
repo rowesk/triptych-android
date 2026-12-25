@@ -1,6 +1,6 @@
-# Triptych 0.8.0 preview
+# Triptych 0.8.0
 
-The first question in the editor is whether you like the album. Preview reads it from start to finish. Adjust opens the tools. Name and save tells you where the copies will go.
+Open **Preview** to read the album from start to finish. Use **Adjust** to change the selection. **Name and save** shows where the copies will go.
 
 <p>
   <img src="screens/flow-results.webp" width="31%" alt="Album editor with two columns of photographs">
@@ -85,3 +85,5 @@ The test device ran Android 15 in airplane mode with Wi-Fi and mobile data disab
 The optional provider test uses dummy credentials. No live review, external recipient, physical Samsung device, TalkBack or Switch Access session was part of this check. The 5,000-photo boundary test checks the warning before opening files. It does not measure a full 5,000-photo analysis. The date tests exercise repeated range changes, but do not recreate the exact long session that produced the earlier timeout.
 
 On 25 December 2026, 102 JVM tests and 53 Android tests passed. Android lint reported zero errors and two warnings for the ARM64 build. One concerns x86_64 support on ChromeOS. The other suggests a preferences shortcut where Triptych needs the return value of the disk write before publishing a photo. The separate preview APK installed and cold-started offline. The offline-only release manifest omitted the internet permission.
+
+The signed 0.8.0 release installed over the published 0.7.0 APK on an Android 15 emulator in airplane mode. Android kept the original installation time and launched the new version. Both APKs use the same signing certificate.
