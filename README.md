@@ -3,8 +3,9 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych for Android</a></strong>
+  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych 0.7.0 for Android</a></strong>
   &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
+  &nbsp; · &nbsp; <a href="https://rowesk.info/triptych">Try the demo</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
@@ -16,9 +17,9 @@ You took twelve photos of the same view, three of lunch and one blurry picture o
 
 **Find your holiday.** Search by date, narrow the trip by place or choose photos from Gallery. Pin any favourites that have to make the cut. Tap **Pick on this phone** to get a first album. Triptych starts with 20 photos and picks fewer if there aren’t enough strong shots.
 
-**Make it yours.** Drag the slider above your photos or tap the count to enter a size. Open a photo to compare alternatives. Drag photos to change the story order, or select **By date** for the original timeline.
+**Make it yours.** Drag the slider above your photos. Tap **Fewer** or **More** to change the count by one, or tap the number to set an exact size up to 100. Pinned photos stay in every version. Open a photo to compare alternatives. Drag photos to change the story order, or select **By date** for the original timeline.
 
-The on-device picker can preview seven styles using your own photos. Under **Fine-tune**, ask for more people, scenery, candid moments or variety. **Worth another look** shows photos outside the album that you can add and pin. Tap **Show original** to compare, then keep or discard the preview. **Undo** restores the previous selection.
+The on-device picker can preview seven styles using your own photos. Under **Fine-tune**, ask for more people, scenery, candid moments or variety. **Worth another look** shows photos outside the album that you can add and pin. Tap **Show original** to switch between versions, or hold it for a quick look. Keep or discard the preview. **Undo** restores the previous selection.
 
 **Save and share.** Tap **Save** and name your album. **Create album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share photos or send the trip as a single HTML gallery that opens offline.
 
@@ -77,6 +78,7 @@ The tests use 81 generated images and the bundled models. Provider tests use a r
 - [Shortlisting](app/src/main/java/info/rowesk/triptych/Selection.kt) groups similar takes and handles duplicates.
 - [Local picks](app/src/main/java/info/rowesk/triptych/OnDevice.kt) ranks the approved photos and finds alternatives.
 - [Scene analysis](app/src/main/java/info/rowesk/triptych/OfflineVision.kt) runs the models. [Curation](app/src/main/java/info/rowesk/triptych/Curation.kt) ranks moments and alternatives.
+- [Album tools](app/src/main/java/info/rowesk/triptych/AlbumTools.kt) show style previews. [Editing](app/src/main/java/info/rowesk/triptych/Refinement.kt) reuses the trip analysis when you change size or style.
 - [Album saving](app/src/main/java/info/rowesk/triptych/Save.kt) handles interrupted copies and retries.
 - [Font licences](app/src/main/assets/font-licenses.txt) cover the bundled typefaces.
 

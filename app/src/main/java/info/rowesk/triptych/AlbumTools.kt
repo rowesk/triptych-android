@@ -2,6 +2,7 @@ package info.rowesk.triptych
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
@@ -39,12 +40,18 @@ private enum class Tool { SIZE, STYLE, TUNE, GEMS }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ t.resizeEdit(target - 1) }, enabled = !original && target > low,
                 contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Fewer") }
+            val interactions = remember { MutableInteractionSource() }
+            val colors = SliderDefaults.colors(activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent, disabledActiveTickColor = Color.Transparent,
+                disabledInactiveTickColor = Color.Transparent)
             Slider(target.toFloat(), { t.resizeEdit(it.roundToInt()) },
                 Modifier.weight(1f).padding(horizontal = 6.dp).semantics {
                     contentDescription = "Album size"
                     stateDescription = "$target of $high photos"
                 }, enabled = !original, valueRange = low.toFloat()..high.toFloat(), steps = high - low - 1,
-                colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+                interactionSource = interactions,
+                thumb = { SliderDefaults.Thumb(interactions, colors = colors, enabled = !original) },
+                track = { SliderDefaults.Track(it, enabled = !original, colors = colors, drawStopIndicator = null) })
             TextButton({ t.resizeEdit(target + 1) }, enabled = !original && target < high,
                 contentPadding = PaddingValues(horizontal = 4.dp)) { Text("More") }
         }
