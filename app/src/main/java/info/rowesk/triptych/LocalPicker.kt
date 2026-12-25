@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         PhotoGrid(available, Modifier.weight(1f), choices, header = {
+            Label("02  /  Make it yours")
             Title("Choose ", "your picks", 35)
             BodyCopy("Tap to add or remove up to $MAX_PICKS photos. The numbers show your story order.", true)
             if (t.excluded.isNotEmpty()) BodyCopy("This list includes photos you excluded from review.", true)

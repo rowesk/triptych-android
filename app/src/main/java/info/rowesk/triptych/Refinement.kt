@@ -10,6 +10,9 @@ internal class Refinement(
     var features: Map<String, Signals>,
     var applied: Direction = Direction()
 ) {
+    // Prepared tools may coexist with normal grid actions. Only an explicit
+    // change enters preview mode, which Back can discard without a draft write.
+    var editing by mutableStateOf(false)
     var open by mutableStateOf(false)
     var preview by mutableStateOf(Album(emptyList()))
     var direction by mutableStateOf(applied)
@@ -30,6 +33,8 @@ internal class Refinement(
         job?.cancel()
         job = null
         open = false
+        editing = false
+        dirty = false
         busy = false
         gems = emptyList()
         pool = emptyList()
@@ -113,13 +118,17 @@ internal fun Trip.cancelRefine() {
 
 internal fun Trip.resizeEdit(count: Int) {
     val state = editor.refinement?.takeIf { it.open } ?: return
-    state.target = count.coerceIn(state.minimum, state.maximum)
+    val next = count.coerceIn(state.minimum, state.maximum)
+    if (next == state.target && state.message.isBlank()) return
+    state.editing = true
+    state.target = next
     updatePreview(state, resize = true)
 }
 
 internal fun Trip.directEdit(direction: Direction) {
     val state = editor.refinement?.takeIf { it.open } ?: return
     if (state.direction == direction) return
+    state.editing = true
     state.direction = direction
     state.base = Album(emptyList())
     state.previous = emptySet()
@@ -128,6 +137,7 @@ internal fun Trip.directEdit(direction: Direction) {
 
 internal fun Trip.refreshEdit() {
     val state = editor.refinement?.takeIf { it.open && !it.busy } ?: return
+    state.editing = true
     state.base = Album(emptyList())
     state.previous = state.preview.pickIds() - state.pins
     updatePreview(state)
@@ -136,6 +146,7 @@ internal fun Trip.refreshEdit() {
 internal fun Trip.addGem(photo: Photo) {
     val state = editor.refinement?.takeIf { it.open && !it.busy } ?: return
     if (state.gems.none { it.photo == photo } || state.pins.size >= MAX_PICKS) return
+    state.editing = true
     val old = state.preview
     state.pins = state.pins + photo.uri
     state.target = (old.moments.size + 1).coerceAtMost(state.maximum)
@@ -181,7 +192,11 @@ private fun Trip.updatePreview(
                         shrunk.useLocal(replaceWith,null,pins,editor.digests)
                     }
                     resize && base.moments.isNotEmpty() -> resizeAlbum(base,pool,features,pins,target,direction)
-                    else -> curatedAlbum(pool,pins,target,features,direction,previous)
+                    else -> {
+                        val result = curatedAlbum(pool,pins,target,features,direction,previous)
+                        result.copy(byDate = original.byDate && result.moments.size > 1 &&
+                            result.moments.any { it.pick.photo.time > 0 })
+                    }
                 }
             }
             check(next.pickIds().containsAll(pins))
@@ -219,8 +234,7 @@ internal fun Trip.applyRefine() {
             }
             retainEdits(newPhotos.mapTo(linkedSetOf()) { it.uri })
         }
-        if (edit(next,-1,"Album updated.",state.pins,before = editor.active, direction = state.direction)) {
-            state.close()
+        if (edit(next,-1,changeSummary(album, next, state.pins),state.pins,before = editor.active, direction = state.direction)) {
             editor.scrollIndex = 0
             editor.scrollOffset = 0
         }

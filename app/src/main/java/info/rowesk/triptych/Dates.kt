@@ -78,7 +78,7 @@ internal fun LocalDate.displayDate(): String = format(DateTimeFormatter.ofLocali
         }
     }
 
-    Label(stringResource(R.string.find_dates))
+    Label(stringResource(R.string.find_source))
     Title(stringResource(R.string.find_when), stringResource(R.string.find_when_accent), 36)
     if (library.scope != PhotoScope.FULL) {
         AccessNotice(library)
@@ -195,18 +195,24 @@ internal fun LocalDate.displayDate(): String = format(DateTimeFormatter.ofLocali
         library.search()
     }
     BodyCopy(stringResource(R.string.find_local_dates), true)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton({ setDates(from.minusDays(1), through) }, Modifier.weight(1f)) { Text(stringResource(R.string.find_earlier)) }
-        TextButton({ setDates(from, through.plusDays(1)) }, Modifier.weight(1f)) { Text(stringResource(R.string.find_later)) }
-    }
-    Link(stringResource(R.string.find_week)) { setDates(today.minusDays(6), today) }
-    Link(stringResource(R.string.find_year, today.year)) { setDates(today.withDayOfYear(1), today) }
-    Link(stringResource(R.string.find_year, today.year - 1)) {
-        setDates(LocalDate.of(today.year - 1, 1, 1), LocalDate.of(today.year - 1, 12, 31))
+    var shortcuts by rememberSaveable { mutableStateOf(false) }
+    Link(if (shortcuts) "Hide date shortcuts" else "Date shortcuts") { shortcuts = !shortcuts }
+    if (shortcuts) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton({ setDates(from.minusDays(1), through) }, Modifier.weight(1f)) { Text(stringResource(R.string.find_earlier)) }
+            TextButton({ setDates(from, through.plusDays(1)) }, Modifier.weight(1f)) { Text(stringResource(R.string.find_later)) }
+        }
+        Link(stringResource(R.string.find_week)) { setDates(today.minusDays(6), today) }
+        Link(stringResource(R.string.find_year, today.year)) { setDates(today.withDayOfYear(1), today) }
+        Link(stringResource(R.string.find_year, today.year - 1)) {
+            setDates(LocalDate.of(today.year - 1, 1, 1), LocalDate.of(today.year - 1, 12, 31))
+        }
     }
     BodyCopy(stringResource(R.string.find_missing), true)
     Link(stringResource(R.string.find_choose), library.pick)
-    ReminderControls(t)
+    var reminders by rememberSaveable { mutableStateOf(false) }
+    Link(if (reminders) "Hide reminders" else "Trip reminders") { reminders = !reminders }
+    if (reminders) ReminderControls(t)
 }
 
 @Composable private fun RowScope.BodyChange(message: Int) {

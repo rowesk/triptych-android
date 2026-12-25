@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
+            Label(stringResource(R.string.find_source))
             Title(stringResource(R.string.find_places), stringResource(R.string.find_places_accent), 36)
         }
         if (!available) {

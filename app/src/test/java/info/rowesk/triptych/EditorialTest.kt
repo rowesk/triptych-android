@@ -36,6 +36,20 @@ class EditorialTest {
         assertEquals("p1", winner(clean, group, emphasis = Emphasis.PEOPLE))
     }
 
+    @Test fun varietyFavoursANewSubjectAndTheCoverReflectsTheStyle() = runBlocking {
+        val pool = listOf(shot(0), shot(1), shot(2, focus = 5.0))
+        val features = mapOf("p0" to signals(0), "p1" to signals(1), "p2" to signals(2, "beach"))
+        val pins = setOf("p0")
+        val standard = curatedAlbum(pool, pins, 2, features)
+        val varied = curatedAlbum(pool, pins, 2, features, Direction(emphasis = Emphasis.VARIETY))
+        assertEquals(setOf("p0", "p1"), standard.pickIds())
+        assertEquals(setOf("p0", "p2"), varied.pickIds())
+        val candidates = pool.associateBy { it.photo.uri }
+        assertEquals("p2", styleCover(varied, AlbumStyle.POSTCARD, candidates, features, pins).first().uri)
+        assertEquals("p0", styleCover(varied, AlbumStyle.DETAILS, candidates, features, pins).first().uri)
+        assertEquals("1 in · 1 out · 1 pinned", changeSummary(standard, varied, pins))
+    }
+
     @Test fun refreshKeepsPinsAndCanKeepAClearlyBetterShot() = runBlocking {
         val pool = listOf(shot(0), shot(1), shot(2), shot(3, focus = 2.0))
         val features = pool.mapIndexed { i, c -> c.photo.uri to signals(i) }.toMap()

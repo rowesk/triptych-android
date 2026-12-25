@@ -79,7 +79,7 @@ internal fun Trip.finishManual() {
 
 internal fun Trip.editorBack(): Boolean {
     when {
-        page == Step.RESULTS && editor.refinement?.open == true -> cancelRefine()
+        page == Step.RESULTS && editor.refinement?.editing == true -> cancelRefine()
         page == Step.APPROVE && editor.manual -> {
             editor.manual = false
             editor.manualChoices = emptyList()
@@ -138,6 +138,7 @@ internal fun Trip.edit(next: Album, focus: Int, message: String, pins: Set<Strin
         editor.removed = previous.removed
         return false
     }
+    editor.refinement?.close()
     editor.undo = if (undoing) null else previous
     editor.change = if (next.byDate && oldPosition >= 0 && position >= 0 &&
         oldPosition != position && next.moments.size == previous.album.moments.size) {

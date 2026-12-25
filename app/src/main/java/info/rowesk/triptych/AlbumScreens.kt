@@ -54,13 +54,14 @@ import kotlinx.coroutines.withContext
             }
         }
     }
-    Title("A new ", "album", 38)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        photos.take(3).forEach {
-            val height = (windowMetrics().height * .19f).dp.coerceIn(84.dp, 156.dp)
-            Picture(it, Modifier.weight(1f).height(height).clip(Soft), if (photos.size == 1) 1024 else 500, true)
-        }
-    }
+    Label("03  /  Save and share")
+    Title("Name your ", "album", 38)
+    AlbumStrip(photos)
+    Text(photoCount(photos.size) + when {
+        photos.size == 1 -> ""
+        album.byDate -> " · By date"
+        else -> " · Story order"
+    }, fontWeight = Bold)
     val remaining = 120 - trimmed.toByteArray().size
     OutlinedTextField(t.name, {
         t.name = it
@@ -72,16 +73,16 @@ import kotlinx.coroutines.withContext
             focus.clearFocus()
             persistName()
         }),
-        isError = problem != null, supportingText = {
+        isError = problem != null, supportingText = if (problem == null && remaining > 20) null else ({
             Text(problem ?: pluralStringResource(R.plurals.save_remaining, remaining, remaining))
-        })
+        }))
     if (problem == null) {
         when (target) {
             null -> BodyCopy("Checking folder name")
             "" -> BodyCopy("Can't check this name. Check phone storage or try a different name.")
             else -> Text("$ALBUM_ROOT$target", fontWeight = Bold)
         }
-        BodyCopy(stringResource(R.string.save_collision), true)
+        if (!target.isNullOrEmpty() && target != trimmed) BodyCopy(stringResource(R.string.save_collision), true)
     }
     BodyCopy(stringResource(R.string.save_originals, photoCount(photos.size)))
     space?.let { estimate ->
@@ -102,6 +103,15 @@ import kotlinx.coroutines.withContext
     }
 }
 
+@Composable private fun AlbumStrip(photos: List<Photo>) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        photos.take(3).forEach {
+            val height = (windowMetrics().height * .19f).dp.coerceIn(84.dp, 156.dp)
+            Picture(it, Modifier.weight(1f).height(height).clip(Soft), if (photos.size == 1) 1024 else 500, photos.size == 1)
+        }
+    }
+}
+
 @Composable private fun SavedFiles(t: Trip) {
     val context = LocalContext.current
     val path = "$ALBUM_ROOT${t.folder}"
@@ -115,7 +125,6 @@ import kotlinx.coroutines.withContext
     Link(copyPath, copy)
     val entries = t.copies.toSortedMap()
     val first = entries.values.first()
-    Picture(Photo(first, 0), Modifier.fillMaxWidth().aspectRatio(1.7f).clip(Soft), 920, true)
     Action(stringResource(R.string.save_view_first), secondary = true) { t.viewPhoto(first) }
     Link(stringResource(if (show) R.string.save_hide else R.string.save_files)) { show = !show }
     if (show) for ((position, uri) in entries) {
@@ -193,13 +202,24 @@ import kotlinx.coroutines.withContext
             t.work("Checking saved files") { t.verifyCopies() }
         }
     }
-    if (t.readyToShare) ShareActions(t)
+    if (t.readyToShare) {
+        AlbumStrip(t.savedPhotos)
+        BodyCopy("Open “${t.folder}” in Gallery or share it here.")
+        ShareActions(t)
+    }
     if (t.saved == 0) Link(stringResource(R.string.save_rename)) { t.editAsNew(rename = true) }
-    BodyCopy(stringResource(R.string.save_edit_detail), true)
-    Action(stringResource(R.string.save_edit), secondary = true) { t.editAsNew() }
     if (gaps.isNotEmpty()) Repairs(t, gaps)
-    if (t.saved > 0) SavedFiles(t)
-    Link("Done") { t.go(Step.WELCOME) }
+    var details by rememberSaveable(t.saving.id) { mutableStateOf(false) }
+    if (t.readyToShare) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Link(if (details) "Hide album details" else "Album details") { details = !details }
+        Link("Done") { t.go(Step.WELCOME) }
+    }
+    if (details || !t.readyToShare) {
+        BodyCopy(stringResource(R.string.save_edit_detail), true)
+        Action(stringResource(R.string.save_edit), secondary = true) { t.editAsNew() }
+        if (t.saved > 0) SavedFiles(t)
+    }
+    if (!t.readyToShare) Link("Done") { t.go(Step.WELCOME) }
 }
 
 private fun Trip.viewPhoto(value: String) {

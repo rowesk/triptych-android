@@ -17,7 +17,8 @@ internal val AlbumStyle.description: String get() = when (this) {
 }
 
 internal enum class Emphasis(val title: String) {
-    BALANCED("Balanced"), PEOPLE("People"), PLACES("Places"), CANDID("Candid moments")
+    BALANCED("Balanced"), PEOPLE("More people"), PLACES("More scenery"),
+    CANDID("More candid moments"), VARIETY("More variety")
 }
 
 internal data class Direction(
@@ -45,7 +46,7 @@ internal fun Direction.bonus(role: String, signals: Signals): Double {
         AlbumStyle.DETAILS -> if (role == "detail") 1.25 else .25 * composition.separation
     }
     return styleBonus + when (emphasis) {
-        Emphasis.BALANCED -> 0.0
+        Emphasis.BALANCED, Emphasis.VARIETY -> 0.0
         Emphasis.PEOPLE -> if (people) .85 else 0.0
         Emphasis.PLACES -> if (scenic) 1.2 else 0.0
         Emphasis.CANDID -> when {

@@ -266,7 +266,12 @@ internal suspend fun curatedAlbum(
         val best = remaining.asSequence().filterNot { it.duplicate }.maxByOrNull {
             val topicCount = topics[it.topic] ?: 0
             val dayCount = days[it.day] ?: 0
-            val variety = if (it.topic == null) 0.0 else if (topicCount == 0) .45 else -.18*sqrt(topicCount.toDouble())
+            val variety = when {
+                it.topic == null -> 0.0
+                direction.emphasis == Emphasis.VARIETY -> if (topicCount == 0) 1.35 else -.48 * sqrt(topicCount.toDouble())
+                topicCount == 0 -> .45
+                else -> -.18 * sqrt(topicCount.toDouble())
+            }
             val newOuting = if (it.outing != null && it.outing !in covered) .95 else 0.0
             val newChapter = if (it.chapter != null && it.chapter !in chapters) .60 else 0.0
             it.rank + newOuting + newChapter + variety - .33*sqrt(dayCount.toDouble()) -
@@ -361,4 +366,19 @@ internal suspend fun hiddenGems(
         cover(best)
     }
     return result
+}
+
+// A pinned opener can appear in every style. Show the shots that best
+// illustrate the style from the actual selection without changing its order.
+internal fun styleCover(album: Album, style: AlbumStyle, candidates: Map<String, Candidate>,
+                        features: Map<String, Signals>, pins: Set<String>): List<Photo> {
+    val photos = album.moments.map { it.pick.photo }
+    if (style == AlbumStyle.STORY && photos.size > 3)
+        return listOf(photos.first(), photos[photos.size / 2], photos.last())
+    val direction = Direction(style)
+    return photos.sortedByDescending { photo ->
+        val signals = features.getValue(photo.uri)
+        val shot = Shot(candidates.getValue(photo.uri), signals)
+        direction.bonus(shot.role, signals) - if (photo.uri in pins) .1 else 0.0
+    }.take(3)
 }

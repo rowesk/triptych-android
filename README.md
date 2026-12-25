@@ -14,27 +14,33 @@
 
 You took twelve photos of the same view, three of lunch and one blurry picture of your friends that you absolutely want to keep. Pin that one. Triptych can help you choose the rest.
 
-Choose photos or a range of dates, then tap **Album size**. Start with 20, choose 10, 30 or 50, or enter any number from 1 to 100. Triptych can also suggest a size based on the days, different views and pinned photos in your trip.
+**Find your holiday.** Search by date, narrow the trip by place or choose photos from Gallery. Pin any favourites that have to make the cut. Tap **Pick on this phone** to get a first album. Triptych starts with 20 photos and picks fewer if there aren’t enough strong shots.
 
-Tap **Pick on this phone** to see your highlights in story order. Switch to **By date** for the original timeline. If there aren’t enough strong shots, you’ll get fewer. You can add more up to 100 from your library. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
+**Make it yours.** Drag the slider above your photos or tap the count to enter a size. Open a photo to compare alternatives. Drag photos to change the story order, or select **By date** for the original timeline.
 
-Tap **Refine** on a new on-device selection to see the whole edit. Drag the size slider, try a different style or ask for more people, places or candid moments. **Try another edit** favours different photos and keeps your pins. **Hidden gems** offers overlooked moments you can add and pin. Tap **Apply** to keep the preview or **Cancel** to return to your previous selection. You can undo an applied edit.
+The on-device picker can preview seven styles using your own photos. Under **Fine-tune**, ask for more people, scenery, candid moments or variety. **Worth another look** shows photos outside the album that you can add and pin. Tap **Show original** to compare, then keep or discard the preview. **Undo** restores the previous selection.
 
-**Save to a new album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share individual photos or send the whole trip as a single HTML gallery that opens offline.
+**Save and share.** Tap **Save** and name your album. **Create album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share photos or send the trip as a single HTML gallery that opens offline.
 
 <p align="center">
-  <img src="docs/screens/ml-approve.webp" width="31%" alt="Approve 81 photos for offline selection">
-  <img src="docs/screens/edit-results.webp" width="31%" alt="Twenty picks in story order">
-  <img src="docs/screens/ml-compare.webp" width="31%" alt="Two alternative views of Positano">
+  <img src="docs/screens/flow-home.webp" width="31%" alt="Find a holiday">
+  <img src="docs/screens/flow-source.webp" width="31%" alt="Search by date or choose from Gallery">
+  <img src="docs/screens/flow-approve.webp" width="31%" alt="Check the photos and pin favourites">
 </p>
 
 <p align="center">
-  <img src="docs/screens/edit-refine.webp" width="31%" alt="Preview a shorter album with a pinned picture">
-  <img src="docs/screens/edit-styles.webp" width="31%" alt="Choose a style and a preference">
-  <img src="docs/screens/edit-gems.webp" width="31%" alt="Add an overlooked photo and pin it">
+  <img src="docs/screens/flow-results.webp" width="31%" alt="Adjust album size directly above the picks">
+  <img src="docs/screens/flow-styles.webp" width="31%" alt="Preview seven styles with your trip photos">
+  <img src="docs/screens/flow-tune.webp" width="31%" alt="Fine-tune the selection and find overlooked photos">
 </p>
 
-These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip.
+<p align="center">
+  <img src="docs/screens/flow-compare.webp" width="31%" alt="Compare alternatives">
+  <img src="docs/screens/flow-name.webp" width="31%" alt="Name the album and check space">
+  <img src="docs/screens/flow-saved.webp" width="31%" alt="Share the saved album">
+</p>
+
+These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip. See also [date search](docs/screens/flow-dates.webp), [comparing an edit](docs/screens/flow-preview.webp) and [photos worth another look](docs/screens/flow-gems.webp).
 
 ## How it chooses
 

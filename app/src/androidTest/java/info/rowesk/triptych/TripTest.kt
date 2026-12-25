@@ -103,7 +103,7 @@ class TripTest {
         val photos=names.indices.map(::seed)
         var requests=0
         capture("home")
-        click("Get started")
+        click("Find my holiday")
         onScreen(Step.SOURCE)
         capture("source")
         ui.runOnIdle {
@@ -134,12 +134,15 @@ class TripTest {
         click("Use this photo")
         assertEquals(1,trip.album.moments[slot].choice)
         assertEquals(0,requests)
-        click("Save to a new album")
-        val folder="Amalfi $stamp"
+        click("Save 20 photos")
+        onScreen(Step.NAME)
+        val folder = if (InstrumentationRegistry.getArguments().getString("capture") == "yes" &&
+            resolver.freeName("Amalfi in June") == "Amalfi in June") "Amalfi in June" else "Amalfi $stamp"
         ui.onNode(hasSetTextAction()).performTextReplacement(folder)
         ui.onNode(hasSetTextAction()).performImeAction()
         ui.waitForIdle()
         ui.waitUntil(5000) { ui.onAllNodes(hasText("Create album") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        capture("name")
         ui.onNodeWithText("Create album").performScrollTo().assertIsDisplayed().performClick()
         onScreen(Step.SAVED)
         assertEquals(trip.error,20,trip.saved)
@@ -197,6 +200,31 @@ class TripTest {
         assertEquals(2,trip.saved)
         assertEquals(originalCopy,trip.savedPhotos.first())
         assertEquals(2,trip.savedPhotos.distinct().size)
+    }
+
+    @Test fun dateToolsAndPermissionRecovery() {
+        val scope = context.photoScope()
+        if (scope == PhotoScope.NONE) {
+            ui.runOnIdle { trip.go(Step.PLACE) }
+            ui.onNodeWithText("Back to trip dates").performScrollTo().performClick()
+            onScreen(Step.DATES)
+            ui.onNodeWithText("Choose from Gallery").performScrollTo().assertIsDisplayed()
+            return
+        }
+        seed(1)
+        ui.runOnIdle {
+            trip.from = date
+            trip.through = date.plusDays(3)
+            trip.go(Step.DATES)
+        }
+        ui.waitUntil(10000) { trip.imports.stats != null }
+        capture("dates")
+        ui.onNodeWithText("Date shortcuts").performScrollTo().performClick()
+        ui.onNodeWithText(context.getString(R.string.find_week)).performScrollTo().performClick()
+        assertEquals(LocalDate.now().minusDays(6), trip.from)
+        ui.onNodeWithText(context.getString(R.string.find_undo)).performScrollTo().performClick()
+        assertEquals(date, trip.from)
+        assertEquals(date.plusDays(3), trip.through)
     }
 
     @Test fun dateSearchAndRejectionNeverRetry() {
@@ -416,35 +444,67 @@ class TripTest {
             ui.waitForIdle()
         }
         ui.runOnIdle { trip.open(0); trip.togglePin() }
-        click("Refine")
         ready()
         capture("refine")
-        ui.onNodeWithContentDescription("One fewer photo").performClick()
+        ui.onNodeWithContentDescription("Album size").performTouchInput {
+            // Start on the thumb. Material extends the accessibility bounds
+            // past the interactive track on both sides.
+            val fraction = (state.target - state.minimum).toFloat() / (state.maximum - state.minimum)
+            swipe(center.copy(x = width * fraction), center.copy(x = width * .80f), 400)
+        }
+        ready()
+        capture("drag")
+        assertTrue("After drag target=${state.target}, max=${state.maximum}, preview=${state.preview.moments.size}",state.target >= 28)
+        assertTrue(state.preview.pickIds().containsAll(first.pickIds()))
+        click("Discard")
+        ready()
+        click("Fewer")
         ready()
         assertEquals(7,state.preview.moments.size)
         assertTrue(pin in state.preview.pickIds())
         assertTrue(first.pickIds().containsAll(state.preview.pickIds()))
-        ui.onNodeWithText("Highlights · Balanced").performScrollTo().performClick()
+        click("7 photos")
+        ui.onNode(hasSetTextAction()).performTextReplacement("9")
+        click("Set size")
+        ready()
+        assertEquals(9,state.preview.moments.size)
+        assertTrue(state.preview.pickIds().containsAll(first.pickIds()))
+        click("Show original")
+        ui.onNodeWithText("Original · 8 photos").assertExists()
+        click("Show changes")
+        click("Discard")
+        ready()
+        assertEquals(first,trip.album)
+        click("Fewer")
+        ready()
+        click("Style · Highlights")
         capture("styles")
         ui.onNodeWithText("Postcards").performScrollTo().performClick()
-        ui.onNodeWithText("Places").performScrollTo().performClick()
-        click("Preview")
+        ready()
+        click("Fine-tune")
+        capture("tune")
+        click("More scenery")
         ready()
         assertEquals(AlbumStyle.POSTCARD,state.direction.style)
-        ui.onNodeWithText("Try another edit").performScrollTo().performClick()
+        assertEquals(Emphasis.PLACES,state.direction.emphasis)
+        click("Fine-tune")
+        ui.onNodeWithText("Try a different selection").performScrollTo().performClick()
         ready()
         assertTrue(pin in state.preview.pickIds())
         assertEquals(first,trip.album)
+        capture("preview")
         val gem = state.gems.first().photo.uri
-        ui.onNodeWithText("Hidden gems").performScrollTo().performClick()
+        click("Fine-tune")
+        ui.onNodeWithText("Worth another look").performScrollTo().performClick()
         capture("gems")
         ui.onAllNodesWithText("Add and pin")[0].performClick()
         ready()
         assertTrue(gem in state.preview.pickIds() && gem in state.pins)
         assertSame(originalFeatures,state.features)
-        click("Apply")
+        click("Keep 8 photos")
         onScreen(Step.RESULTS)
-        assertFalse(state.open)
+        ready()
+        assertFalse(state.editing)
         assertEquals(setOf(pin,gem),trip.editor.pins)
         val committed = trip.album
         val next = ui.runOnIdle { Trip(trip.app).apply { restore() } }
@@ -459,10 +519,10 @@ class TripTest {
         click("Undo")
         assertEquals(first,trip.album)
         assertEquals(setOf(pin),trip.editor.pins)
-        click("Refine")
+        ready()
         ui.runOnIdle { trip.resizeEdit(12); trip.resizeEdit(2); trip.back() }
         assertEquals(first,trip.album)
-        assertFalse(state.open)
+        assertFalse(state.editing)
     }
 
 }

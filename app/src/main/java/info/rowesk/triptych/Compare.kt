@@ -68,13 +68,20 @@ import androidx.compose.ui.unit.*
     Text(if (showPick) moment.pick.reason else frame.reason)
     if (pinned) BodyCopy("Unpin this photo to replace or remove it.", true)
     if (!preview) {
-        if (!pinned) Action("Choose another photo", secondary = true) { t.editor.browsing = true }
+        var more by remember { mutableStateOf(false) }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Link(if (pinned) "Unpin" else "Pin") { t.togglePin() }
-            if (!pinned && order.size > 1) Link("Remove") { t.remove() }
-            if (!t.album.byDate) {
-                if (pos > 0) Link("Move earlier") { t.move(pos, pos - 1) }
-                if (pos < order.lastIndex) Link("Move later") { t.move(pos, pos + 1) }
+            Link(if (pinned) "Unpin photo" else "Pin to album") { t.togglePin() }
+            if (!pinned || (!t.album.byDate && order.size > 1))
+                Link(if (more) "Fewer options" else "More options") { more = !more }
+        }
+        if (more) {
+            if (!pinned) Action("Choose another photo", secondary = true) { t.editor.browsing = true }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!t.album.byDate) {
+                    if (pos > 0) Link("Move earlier") { t.move(pos, pos - 1) }
+                    if (pos < order.lastIndex) Link("Move later") { t.move(pos, pos + 1) }
+                }
+                if (!pinned && order.size > 1) Link("Remove from album") { t.remove() }
             }
         }
     } else Link("Return to current pick") { t.choice = moment.choice }

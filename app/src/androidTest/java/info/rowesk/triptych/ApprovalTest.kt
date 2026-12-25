@@ -82,15 +82,23 @@ class ApprovalTest {
             trip.go(Step.APPROVE)
         }
         ui.onNodeWithText("Pick on this phone").assertIsEnabled()
+        ui.onNodeWithText("More options").performScrollTo().performClick()
         ui.onNodeWithText("AI settings").performScrollTo().performClick()
         ui.onNodeWithText(Provider.SONNET.title).performScrollTo().performClick()
-        ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("sk-ant-" + "fixture".repeat(4))
-        ui.onNodeWithText("Use this key").performScrollTo().performClick()
+        // Set the fixture without opening the IME over the submit button.
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("sk-ant-" + "fixture".repeat(4))
+        ui.onNodeWithText("Use this key").performScrollTo().assertIsEnabled().performClick()
+        ui.runOnIdle {
+            assertEquals(Step.APPROVE, trip.page)
+            assertEquals(Provider.SONNET, trip.provider)
+            assertTrue(trip.hasKey)
+        }
         val review = "Review with " + Provider.SONNET.title
         ui.waitUntil(5000) { ui.onAllNodesWithText(review).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText(review).performClick()
         ui.onNodeWithText("Cancel").performScrollTo().performClick()
         ui.onNodeWithText("Pick on this phone").assertIsEnabled()
+        ui.onNodeWithText("More options").performScrollTo().performClick()
         ui.onNodeWithText("AI settings").performScrollTo().performClick()
         ui.onNodeWithText("Remove API key").performScrollTo().performClick()
         ui.runOnIdle {

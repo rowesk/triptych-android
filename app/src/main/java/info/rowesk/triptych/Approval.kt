@@ -57,6 +57,7 @@ private class ApprovalGroups(t: Trip) {
     operator fun get(group: ViewGroup) = groups.getValue(group)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Approval(t: Trip, addMore: () -> Unit) {
     val imports = t.imports
@@ -112,7 +113,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                     includeSkipped = it
                 }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(includeSkipped, null)
-                    Text("Include ${photoCount(extra)} beyond the shortlist offline", Modifier.weight(1f))
+                    Text("Also consider ${photoCount(extra)} outside this shortlist", Modifier.weight(1f))
                 }
             }
             Action("Pick on this phone", localCount > 0) {
@@ -133,20 +134,17 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Label(if (imports.full) "02  /  Full review" else "02  /  Your shortlist")
+                        Label("01  /  Check your photos")
                         Text(if (extra > 0) "${photoCount(localCount)} for offline selection"
                             else "$approved included · $excluded excluded",
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = Bold)
-                        AlbumSize(t, if (includeSkipped) localPool else null)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) {
-                                Link(if (group == ViewGroup.PREVIEWS) "Show groups" else group.label) { filters = true }
-                            }
-                            Box(Modifier.weight(1f)) { Link("Choose manually") { t.startManual() } }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AlbumSize(t, if (includeSkipped) localPool else null)
+                            Link(if (group == ViewGroup.PREVIEWS) "More options" else group.label) { filters = true }
                         }
                         if (localCount == 0) BodyCopy("Restore a preview or choose your own photos.", true)
-                        else BodyCopy("Compare faces, scenes and sharpness offline. Tap a photo to inspect or pin it.", true)
-                        if (t.temporaryAccess) BodyCopy("Android may ask you to choose some originals again if you leave. Keep this trip open until you save.", true)
+                        else BodyCopy("Tap a photo to pin a favourite. Uncheck anything you want to leave out.", true)
+                        if (t.temporaryAccess) BodyCopy("Keep Triptych open until you save. Android only gave temporary access to some photos.", true)
                         if (privateCount > 0 && group != ViewGroup.PRIVATE)
                             Link(pluralStringResource(R.plurals.approval_private, privateCount, privateCount)) {
                                 group = ViewGroup.PRIVATE
@@ -162,7 +160,6 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                             BodyCopy("Paid review uses only the $approved approved previews.", true)
                             ReviewRecovery(t,quote)
                         }
-                        if (BuildConfig.CLOUD_AVAILABLE) Link("AI settings") { t.addKey(Step.APPROVE) }
                         if (!pinButton) pickButton()
                         when (group) {
                             ViewGroup.PRIVATE -> Note("Check these photos", "Filenames suggest possible screenshots or documents. Exclude anything private. The check can miss sensitive photos.")
@@ -223,7 +220,14 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
 
     if (filters) ApprovalDialog({ filters = false }) {
         Title("Your ", "photos", 30)
-        BodyCopy("Groups can overlap. Skipped photos are outside the preview shortlist.", true)
+        Action("Add more photos", secondary = true) { filters = false; addMore() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Link("Choose manually") { filters = false; t.startManual() }
+            if (BuildConfig.CLOUD_AVAILABLE) Link("AI settings") { filters = false; t.addKey(Step.APPROVE) }
+            Link("Change dates") { filters = false; t.go(Step.DATES) }
+        }
+        Label("Filter photos")
+        BodyCopy("A photo can belong to several groups. Skipped photos are outside the shortlist.", true)
         ViewGroup.entries.forEach { option ->
             val count = groups[option].size
             if (count > 0 || option == ViewGroup.PREVIEWS) {
@@ -233,8 +237,6 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                 }
             }
         }
-        Action("Add more photos", secondary = true) { filters = false; addMore() }
-        Action("Change dates", secondary = true) { filters = false; t.go(Step.DATES) }
         Link("Close") { filters = false }
     }
     inspect?.let { photo -> InspectPhoto(t, groups, photo) { inspect = null } }

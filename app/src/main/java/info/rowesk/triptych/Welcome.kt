@@ -34,6 +34,7 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
                 if (!returning) {
                     Title(stringResource(R.string.find_intro), stringResource(R.string.find_intro_accent),
                         if (compact) 32 else 42)
+                    BodyCopy(stringResource(R.string.find_welcome_detail))
                 }
                 if (t.hasImport) {
                     val dates = t.selected.mapNotNull { it.photo.time.takeIf { time -> time > 0 }?.localDate() }
@@ -53,13 +54,16 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
                     secondary = returning) {
                     if (t.hasImport) confirm = Confirm.REPLACE else t.start()
                 }
-                if (!returning) BodyCopy(stringResource(R.string.find_welcome_detail))
-                BodyCopy("Pick on this phone works offline. No account needed.", true)
-                if (BuildConfig.CLOUD_AVAILABLE) Link("Settings") { t.addKey(Step.WELCOME) }
+                if (!returning) BodyCopy("Works offline. No account needed.", true)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
+                    }
+                    if (BuildConfig.CLOUD_AVAILABLE) Link("Settings") { t.addKey(Step.WELCOME) }
+                }
                 ReminderSummary(t)
                 if (!t.hasImport && library.canSuggest && library.scope != PhotoScope.NONE &&
                     suggestionsEnabled(context) && !hasReminder()) SuggestDates(t, library.revision)
-                Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
                 if (returning) {
                     HorizontalDivider()
                     Link(stringResource(if (manage) R.string.find_done else R.string.find_manage)) { manage = !manage }

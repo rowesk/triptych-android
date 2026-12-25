@@ -138,7 +138,8 @@ internal fun pickerLimit(): Int? = when {
     if (library.scope == PhotoScope.SELECTED) AccessNotice(library)
     if (library.blocked) BodyCopy(stringResource(R.string.find_denied), true)
     val limit = remember { pickerLimit() }
-    BodyCopy(stringResource(if (limit == null) R.string.find_picker_generic else R.string.find_picker_detail, limit ?: 0))
+    BodyCopy(if (limit == null) stringResource(R.string.find_picker_generic)
+        else stringResource(R.string.find_picker_detail, photoCount(limit)))
     val count = t.imports.sources.size
     Action(stringResource(if (count > 0) R.string.find_add else R.string.find_choose),
         secondary = true, onClick = library.pick)

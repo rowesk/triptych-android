@@ -22,15 +22,15 @@ The default grid prepares up to 200 previews. The offline picker also checks eli
 
 ## Refining an album
 
-After local model selection, open **Refine**. Old drafts, manual albums, API results and selections made when the models failed have no local analysis attached. Their existing editing tools still work.
+After local model selection, use **Album size**, **Style** or **Fine-tune** above the grid. Tap the count to enter an exact size. Old drafts, manual albums, API results and selections made when the models failed have no local analysis attached. Their existing editing tools still work.
 
 - Shrinking keeps a subset of the current picks. Growing keeps their relative order. Moving the slider back to its starting count restores the starting selection. Pins set the minimum size.
-- Styles change the score. Postcards favours views, Family album favours groups and Little details favours close subjects. Trip story rewards coverage of different outings and parts of long outings. Candid moments uses activity labels and smiles, which can also occur in posed shots.
-- **Try another edit** reduces the scores of unpinned picks from the previous preview. Strong favourites can survive. Different directions can produce the same set.
-- **Hidden gems** offers up to eight good unused shots, with a preference for missed outings. When there are none, the button stays hidden. At 100 picks, adding a gem replaces an unpinned photo.
-- **Apply** checks access to picks before committing. The previous selection, pins and style remain available through Undo. Leaving without applying discards the preview.
+- Styles change the score. Postcards favours views, Family album favours groups and Little details favours close subjects. Trip story rewards coverage of different outings and parts of long outings. Candid moments uses activity labels and smiles, which can also occur in posed shots. More variety gives extra weight to subjects missing from the selection. The style sheet scores each version on demand, using cached analysis to choose representative photos from its actual picks.
+- **Try a different selection** reduces the scores of unpinned picks from the previous preview. Strong favourites can survive. Different directions can produce the same set.
+- **Worth another look** offers up to eight good unused shots, with a preference for missed outings. When there are none, the button stays hidden. At 100 picks, adding a gem replaces an unpinned photo.
+- Tap or hold **Show original** to compare with the last committed album. **Keep** checks access to picks before committing. The previous selection, pins and style remain available through Undo. Leaving without applying discards the preview.
 
-The app retains source references and basic measurements for the current local draft. If Android closes the process, opening Refine rebuilds scene and face analysis from available originals. Large selections can take time. Android may revoke access to some picker files. The 5,000-photo limit has scope tests but has not had a full device performance run.
+The app retains source references and basic measurements for the current local draft. If Android closes the process, tapping **Load size and style options** rebuilds scene and face analysis from available originals. Large selections can take time. Android may revoke access to some picker files. The 5,000-photo limit has scope tests but has not had a full device performance run.
 
 ## Whole trip check
 
