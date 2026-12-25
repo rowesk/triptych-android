@@ -38,7 +38,7 @@ class ApprovalTest {
         }
         ui.onNodeWithContentDescription("Inspect preview 1").performClick()
         ui.waitUntil(5000) { preview.digest in trip.imports.inspected }
-        val pixels = ui.onNodeWithContentDescription("Complete upload preview").captureToImage().toPixelMap()
+        val pixels = ui.onNodeWithContentDescription("Complete photo preview").captureToImage().toPixelMap()
         val left = pixels[pixels.width / 16, pixels.height / 2]
         val right = pixels[pixels.width * 15 / 16, pixels.height / 2]
         assertTrue("Left edge missing", left.red > .8f && left.blue < .2f)
@@ -51,7 +51,7 @@ class ApprovalTest {
         }
     }
 
-    @Test fun fullReviewNeedsSeparateConsentAndACurrentQuote() {
+    @Test fun fullAlbumStaysOffline() {
         val jpeg = panorama()
         val previews = List(201) { Preview(Photo("content://triptych.test/full/$it", 0), jpeg, 512, 64) }
         val trip = ui.activity.trip
@@ -64,25 +64,8 @@ class ApprovalTest {
             trip.previews = previews
             trip.go(Step.APPROVE)
         }
-        val quote = trip.reviewQuote()
-        assertEquals(3, quote.requests)
-        ui.waitUntil(5000) {
-            ui.onAllNodes(hasText("Check cost and send") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-        }
-        ui.onNodeWithText("Check cost and send").performClick()
-        val consent = ui.onNodeWithText("I approve up to 3 paid requests for this selection")
-        val send = ui.onNodeWithText("Send 201 previews")
-        if (quote.available) {
-            consent.performScrollTo().assertIsOff()
-            send.assertIsNotEnabled()
-            consent.performClick().assertIsOn()
-            send.assertIsEnabled()
-        } else {
-            ui.onNodeWithText(quote.estimate).assertExists()
-            consent.assertDoesNotExist()
-            send.assertDoesNotExist()
-        }
-        ui.onNodeWithText("Cancel").performScrollTo().performClick()
+        ui.onNodeWithText("Check cost and send").assertDoesNotExist()
+        ui.onNodeWithText("Pick on this phone").assertIsEnabled()
         assertEquals(0, sends)
     }
 }

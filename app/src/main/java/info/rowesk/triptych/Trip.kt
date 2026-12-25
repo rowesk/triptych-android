@@ -190,7 +190,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
             Project.decode(encoded)
             storeDraft(encoded)
         }
-        if (!success) throw ReviewError("Free some space and reopen your picks. Don’t send another request.")
+        if (!success) throw ReviewError("Free some space and reopen your picks.")
         install(next)
         beginEditSession()
         discardImport()
@@ -225,7 +225,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
                 catch (_: Exception) { error = "Couldn’t open your last album. Your Gallery copies are still on your phone." }
                 try { readImport() }
                 catch (e: CancellationException) { throw e }
-                catch (_: Exception) { error = "Couldn’t reopen the unfinished selection. Check usage before starting again." }
+                catch (_: Exception) { error = "Couldn’t reopen the unfinished selection." }
             }
         } else if (saving.started && (page == Step.WELCOME || page == Step.SAVED)) {
             work("Checking your album") { verifyCopies() }

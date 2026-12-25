@@ -60,8 +60,6 @@ internal fun suggestedSize(photos: List<Candidate>, pins: Set<String>): Int {
                     Link("Use suggestion · $n") { entry = n.toString() }
                     BodyCopy("Based on different views, trip days and pinned photos. You can add more later for free.", true)
                 }
-                if (state.target != target && t.reviewState.pending.isNotBlank())
-                    BodyCopy("A new size starts a separate paid review if you send again. Return to the original size to resume.", true)
             }
         },
         confirmButton = { TextButton(enabled = valid, onClick = {

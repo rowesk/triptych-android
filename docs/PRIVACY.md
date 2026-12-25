@@ -1,10 +1,10 @@
 # Triptych privacy
 
-This guide covers the Android app. In **Help and privacy**, you can find the installed version, model and limits. If you see an error, copy the status code, for example `TRIP-APPROVE`. It identifies the screen that showed your last message. Triptych keeps that code in memory and sends no diagnostic reports. Leave photos, file links and keys out of support messages.
+This guide covers the experimental offline Android app. In **Help and privacy**, you can find the installed version, model and limits. If you see an error, copy the status code, for example `TRIP-APPROVE`. It identifies the screen that showed your last message. Triptych keeps that code in memory and sends no diagnostic reports. Leave photos, file links and keys out of support messages.
 
 ## Choosing photos
 
-**Pick on this phone** compares approved photos locally. Triptych sends no photos or measurements to OpenAI for this option. You can save the album without entering a key.
+**Pick on this phone** compares approved photos locally. The APK has no Android internet permission. Google ML Kit face detection and labelling and a MobileNet model run on the phone. Triptych keeps eye and smile probabilities, face detail scores, labels and image embeddings in memory while choosing photos. It does not identify people or save face templates. The bundled SDKs may store local runtime state.
 
 Use the Android photo picker for individual images. To search by date, allow Triptych to see photos in Android Settings. If you allow selected photos only, searches and suggestions can miss other images. Your provider may download cloud photos when Triptych opens them.
 
@@ -16,17 +16,9 @@ On the dates screen you can choose one reminder for a future date and local time
 
 Reminders are silent by default. Android can delay them. Triptych skips delivery at night and when a reminder is at least two hours late. Use **Cancel reminder** in **Help and privacy** or on the dates screen to remove one.
 
-## Optional OpenAI review
-
-You can pick and save an album without sending previews to OpenAI. For AI review, Triptych uses your personal OpenAI API project and its billing account. It sends the key to OpenAI for authentication over HTTPS. Triptych keeps the key in memory for the session. Your clipboard or keyboard may retain a pasted key separately.
-
-After you approve, Triptych sends OpenAI the review instructions, numbered JPEG previews up to 512 pixels on the long side and relative trip days where known. Larger reviews can send selected previews again for later comparisons. Triptych omits original filenames, photo links, GPS tags and exact capture times from the request. Visible faces, signs, documents or addresses can still identify people and places. Check each preview before sending.
-
-Triptych sets `store` to `false` on the Responses API request. OpenAI may still retain data for safety checks. See [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data) for provider retention and exceptions. Forgetting a selection on the phone cannot retract a request. If you lose the connection, check [OpenAI usage](https://platform.openai.com/usage) before approving another charge.
-
 ## Private storage and shared copies
 
-Triptych keeps work in progress and the last selection in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, review progress, token counts, suggested choices and explanations, edits, album names and records of saved copies. Android app backup is disabled.
+Triptych keeps work in progress and the last selection in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, suggested choices and explanations, edits, album names and records of saved copies. Android app backup is disabled.
 
 Saving creates full-size copies under `Pictures/Triptych`. Those copies may carry location tags, capture times, motion and other camera details. Your gallery or cloud backup service may sync them.
 

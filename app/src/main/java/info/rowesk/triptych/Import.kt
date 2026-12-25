@@ -235,7 +235,7 @@ fun Trip.assignDay(photo: Photo, date: LocalDate) {
     }
 }
 
-private suspend fun Trip.tick(action: String, index: Int, total: Int) {
+internal suspend fun Trip.tick(action: String, index: Int, total: Int) {
     currentCoroutineContext().ensureActive()
     if (index % 10 == 0 || index + 1 == total) {
         withContext(Dispatchers.Main.immediate) { progress = "$action ${index + 1} of $total" }

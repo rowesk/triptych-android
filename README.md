@@ -2,13 +2,9 @@
   <img src="docs/cover.webp" width="100%" alt="Triptych for Android. Your holiday, beautifully edited.">
 </p>
 
-<p align="center">
-  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych for Android</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
-  &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
-</p>
+# Triptych Offline
 
-<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
+This experimental branch installs alongside Triptych under a separate app ID. It runs on Android 10 or newer. The public GitHub release still uses the original picker. [See the benchmark and limitations](docs/OFFLINE.md).
 
 ## The holiday edit
 
@@ -16,39 +12,23 @@ You took twelve photos of the same view, three of lunch and one blurry picture o
 
 Choose photos or a range of dates, then tap **Album size**. Start with 20, choose 10, 30 or 50, or enter any number from 1 to 100. Triptych can also suggest a size based on the days, different views and pinned photos in your trip.
 
-Tap **Pick on this phone** to see your highlights in date order. If there aren’t enough strong shots, you’ll get fewer. You can add more up to 100 without another review. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
-
-<p align="center">
-  <img src="docs/screens/size.webp" width="31%" alt="Album size dialog suggesting 31 highlights from 81 photos">
-  &nbsp;
-  <img src="docs/screens/offline.webp" width="31%" alt="Twenty photos selected on the phone, ordered by date">
-  &nbsp;
-  <img src="docs/screens/compare.webp" width="31%" alt="Comparing a favourite with other takes before swapping">
-</p>
+Tap **Pick on this phone** to see your highlights in story order. Switch to **By date** for the original timeline. If there aren’t enough strong shots, you’ll get fewer. You can add more up to 100 from your library. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
 
 **Save to a new album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share individual photos or send the whole trip as a single HTML gallery that opens offline.
 
-<sub>Android emulator screenshots with generated holiday photos. The middle screen shows the local picker. The comparison screen uses a test review.</sub>
+<p align="center">
+  <img src="docs/screens/ml-approve.webp" width="31%" alt="Approve 81 photos for offline selection">
+  <img src="docs/screens/ml-results.webp" width="31%" alt="Twenty picks in story order">
+  <img src="docs/screens/ml-compare.webp" width="31%" alt="Two alternative views of Positano">
+</p>
+
+These Android 15 emulator screenshots show the offline picker running on the generated Amalfi trip.
 
 ## How it chooses
 
-| | On your phone | Optional OpenAI review |
-|---|---|---|
-| What it looks for | Detail, light, similar views and the gaps between shots | Expressions, subjects, composition and how the photos tell a story |
-| What leaves the app | No review uploads | Approved JPEG previews, relative trip days and review instructions go directly to OpenAI |
-| What you need | Photos on your device | Your own OpenAI API key, model access and API balance |
+Triptych runs bundled Google ML Kit models on approved previews. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. The picker balances visual quality, time and variety. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
 
-The local picker can spot similar frames taken days apart. A different angle can fool it, and it can't tell whether someone's eyes are closed. It offers up to six alternatives when it finds close matches. You can always choose manually.
-
-If you opt into GPT-6.1 Terra, check the previews and estimated cost before sending. Larger albums can require more output tokens and extra rounds of comparison. Triptych holds your key in memory for the session. [See exactly what gets sent](docs/PRIVACY.md#optional-openai-review).
-
-## Install
-
-1. Download the signed [Triptych.apk](https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk) on your phone.
-2. Open it from **Downloads**. If Android asks, allow the app opening the file to install it. You can revoke that permission afterwards.
-3. Tap **Get started** and choose your photos. If date search misses a picture, select it directly. Some photos have no capture date.
-
-For updates, install the newer signed APK over the previous version. Each [release](https://github.com/rowesk/triptych-android/releases) includes a SHA-256 checksum.
+The APK has no internet permission. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md).
 
 <details>
 <summary><strong>Build and test from source</strong></summary>
@@ -59,7 +39,7 @@ Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Open the project in 
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-The debug APK lands in <code>app/build/outputs/apk/debug/</code>. It uses a different signing certificate from the release, so use a separate emulator if you already have Triptych installed.
+The debug APK lands in <code>app/build/outputs/apk/debug/</code>. Add <code>-Parm64Only</code> for a smaller ARM64 build. The package name is <code>info.rowesk.triptych.offline</code>.
 
 With just one disposable emulator connected, run the device suite.
 
@@ -67,7 +47,7 @@ With just one disposable emulator connected, run the device suite.
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-The tests use 81 generated images and a replacement network transport. They need no API key. The full fixture set lives in the Android test package. The welcome screen uses three images from the same shoot.
+The tests use 81 generated images and the bundled models. Legacy review tests use a replacement transport. They need no API key. The full fixture set lives in the Android test package. The welcome screen uses three images from the same shoot.
 
 </details>
 
@@ -76,7 +56,7 @@ The tests use 81 generated images and a replacement network transport. They need
 
 - [Shortlisting](app/src/main/java/info/rowesk/triptych/Selection.kt) groups similar takes and handles duplicates.
 - [Local picks](app/src/main/java/info/rowesk/triptych/OnDevice.kt) ranks the approved photos and finds alternatives.
-- [Vision requests](app/src/main/java/info/rowesk/triptych/Vision.kt) contains the prompt and response checks.
+- [Scene analysis](app/src/main/java/info/rowesk/triptych/OfflineVision.kt) runs the models. [Curation](app/src/main/java/info/rowesk/triptych/Curation.kt) ranks moments and alternatives.
 - [Album saving](app/src/main/java/info/rowesk/triptych/Save.kt) handles interrupted copies and retries.
 - [Font licences](app/src/main/assets/font-licenses.txt) cover the bundled typefaces.
 

@@ -107,27 +107,7 @@ class TripTest {
         onScreen(Step.SOURCE)
         capture("source")
         ui.runOnIdle {
-            trip.transport={ _,payload ->
-                requests++
-                val content=JSONObject(String(payload)).getJSONArray("input").getJSONObject(0).getJSONArray("content")
-                check(content.length()==162)
-                check(JSONObject(String(payload)).getString("model")=="gpt-6.1-terra")
-                val jpeg=Base64.getDecoder().decode(content.getJSONObject(1).getString("image_url").substringAfter(','))
-                val first=BitmapFactory.decodeByteArray(jpeg,0,jpeg.size)
-                check(maxOf(first.height,first.width)<=512)
-                check(!String(payload).contains("content://"))
-                val positions=trip.selected.map { photos.indexOf(Uri.parse(it.photo.uri)) }
-                fun item(i:Int)=JSONObject().put("id",positions.indexOf(i)+1).put("reason",
-                    if (i==0) "The hillside and boats frame the curve of the bay." else "The light draws you into this moment.")
-                val groups=names.indices.groupBy { names[it].substringBefore('-') }
-                val moments=groups.values.map { ids ->
-                    JSONObject().put("pick",item(ids.first())).put("alternatives",JSONArray(ids.drop(1).map(::item)))
-                }
-                val text=JSONObject().put("moments",JSONArray(moments)).toString()
-                val part=JSONObject().put("type","output_text").put("text",text)
-                val msg=JSONObject().put("type","message").put("content",JSONArray().put(part))
-                JSONObject().put("status","completed").put("output",JSONArray().put(msg)).toString()
-            }
+            trip.transport = { _, _ -> requests++; error("Network access") }
             trip.pick(photos)
         }
         onScreen(Step.APPROVE)
@@ -136,31 +116,24 @@ class TripTest {
         assertEquals(80,trip.selected.size)
         ui.onNodeWithContentDescription("Preview 1").performClick()
         capture("approve")
-        click("Check cost and send")
-        onScreen(Step.KEY)
-        ui.onNode(hasSetTextAction()).performTextInput("sk-"+"fixture".repeat(4))
-        ui.onNodeWithText("Use this key").performScrollTo().performClick()
-        onScreen(Step.APPROVE)
-        click("Check cost and send")
-        ui.onNodeWithText("Cancel").performScrollTo().performClick()
-        assertEquals(0,requests)
-        click("Check cost and send")
-        ui.onNodeWithText("Send 81 previews").performScrollTo().performClick()
+        click("Pick on this phone")
         onScreen(Step.RESULTS)
         assertEquals(20,trip.album.moments.size)
         capture("results")
         click("By date")
         click("Story")
-        ui.onNodeWithContentDescription("Open photo 1").performClick()
+        val slot = trip.album.moments.indexOfFirst { it.frames.size > 1 }
+        assertTrue(slot >= 0)
+        ui.onNodeWithContentDescription("Open photo ${slot+1}").performScrollTo().performClick()
         ui.waitUntil(12000) { ui.onAllNodes(hasText("Keep this photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         capture("compare")
         ui.onAllNodesWithText("Unavailable").assertCountEquals(0)
         ui.onNodeWithContentDescription("Preview option 2").performClick()
-        assertEquals(0,trip.album.moments.first().choice)
+        assertEquals(0,trip.album.moments[slot].choice)
         ui.waitUntil(5000) { ui.onAllNodes(hasText("Use this photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         click("Use this photo")
-        assertEquals(1,trip.album.moments.first().choice)
-        assertEquals(1,requests)
+        assertEquals(1,trip.album.moments[slot].choice)
+        assertEquals(0,requests)
         click("Save to a new album")
         val folder="Amalfi $stamp"
         ui.onNode(hasSetTextAction()).performTextReplacement(folder)
@@ -190,8 +163,8 @@ class TripTest {
         onScreen(Step.SAVED)
         assertEquals(20,trip.saved)
         assertFalse(trip.hasKey)
-        assertEquals(1,trip.album.moments.first().choice)
-        assertEquals(1,requests)
+        assertEquals(1,trip.album.moments[slot].choice)
+        assertEquals(0,requests)
     }
 
     @Test fun onlyMissingCopiesAreRetried() {

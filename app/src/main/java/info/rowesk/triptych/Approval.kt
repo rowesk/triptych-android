@@ -69,17 +69,8 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
     val skipped = groups[ViewGroup.SKIPPED].size
     val privateCount = groups[ViewGroup.PRIVATE].size
     val changed = groups[ViewGroup.CHANGED].size
-    val revision = t.reviewState.revision
-    val quote = key(t.previews, t.excluded, revision, imports.target) {
-        val approvedPreviews = remember { t.selected }
-        if (approvedPreviews.size <= MAX_PHOTOS) remember { t.reviewQuote(approvedPreviews) }
-        else produceState<ReviewQuote?>(null) {
-            value = withContext(Dispatchers.Default) { t.reviewQuote(approvedPreviews) }
-        }.value
-    }
     var group by rememberSaveable { mutableStateOf(ViewGroup.PREVIEWS) }
     var filters by remember { mutableStateOf(false) }
-    var confirm by remember(quote) { mutableStateOf(false) }
     var inspect by remember { mutableStateOf<Photo?>(null) }
     val photos = groups[group]
     val grid = key(group) { rememberLazyGridState() }
@@ -92,20 +83,13 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
     if (replace) AlertDialog(
         onDismissRequest = { replace = false },
         title = { Text("Replace your selection?") },
-        text = { Text("This replaces your editable picks and clears unfinished review progress. Saved albums stay in Gallery.") },
+        text = { Text("This replaces your editable picks. Saved albums stay in Gallery.") },
         confirmButton = { Link("Replace selection") { replace = false; t.pickOnDevice() } },
         dismissButton = { Link("Cancel") { replace = false } }
     )
-    @Composable fun costButton() {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("Pick on this phone", approved > 0) {
-                if (t.hasDraft || quote?.finished == true || t.reviewState.pending.isNotEmpty()) replace = true else t.pickOnDevice()
-            }
-            Action(if (quote?.finished == true) "Review complete" else "Check cost and send",
-                secondary = true, enabled = approved > 0 && quote?.finished == false) {
-                if (!t.hasKey && quote?.available == true) t.addKey(Step.APPROVE)
-                else confirm = true
-            }
+    @Composable fun pickButton() {
+        Action("Pick on this phone", approved > 0) {
+            if (t.hasDraft) replace = true else t.pickOnDevice()
         }
     }
 
@@ -128,9 +112,8 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                             }
                             Box(Modifier.weight(1f)) { Link("Choose manually") { t.startManual() } }
                         }
-                        if (approved > 0) BodyCopy(quote?.let { "${it.estimate} · OpenAI" } ?: "Estimating review cost…", true)
-                        else BodyCopy("Restore a preview or choose your own photos.", true)
-                        BodyCopy("Free on this phone. Picks use detail, light and timing. Tap to inspect or pin a photo.", true)
+                        if (approved == 0) BodyCopy("Restore a preview or choose your own photos.", true)
+                        else BodyCopy("Compare faces, scenes and sharpness offline. Tap a photo to inspect or pin it.", true)
                         if (t.temporaryAccess) BodyCopy("Android may ask you to choose some originals again if you leave. Keep this trip open until you save.", true)
                         if (privateCount > 0 && group != ViewGroup.PRIVATE)
                             Link(pluralStringResource(R.plurals.approval_private, privateCount, privateCount)) {
@@ -141,15 +124,13 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                                 group = ViewGroup.CHANGED
                             }
                         if (imports.full || skipped > 0) {
-                            Link(if (imports.full) "Use the shortlist" else "See full review cost") { changeScope() }
-                            if (!imports.full) BodyCopy("Prepare ${photoCount(imports.eligible.size)} locally for a quote. Nothing goes to OpenAI yet.", true)
-                            else if (approved > MAX_PHOTOS) BodyCopy("A full review takes multiple paid requests. You can switch back to a shortlist of up to $MAX_PHOTOS.", true)
+                            Link(if (imports.full) "Use the shortlist" else "Include all eligible photos") { changeScope() }
+                            if (!imports.full) BodyCopy("Checking all ${photoCount(imports.eligible.size)} may take several minutes and use more battery.", true)
                         }
-                        if (quote != null) ReviewRecovery(t, quote)
-                        if (!pinButton) costButton()
+                        if (!pinButton) pickButton()
                         when (group) {
-                            ViewGroup.PRIVATE -> Note("Check before sending", "Filenames suggest possible screenshots or documents. Exclude anything private. The check can miss sensitive photos.")
-                            ViewGroup.CHANGED -> Note("Check the new preview", "These photos changed since the previous scan. Restore only the versions you want to share.")
+                            ViewGroup.PRIVATE -> Note("Check these photos", "Filenames suggest possible screenshots or documents. Exclude anything private. The check can miss sensitive photos.")
+                            ViewGroup.CHANGED -> Note("Check the new preview", "These photos changed since the previous scan. Restore only the versions you want to keep.")
                             ViewGroup.SIMILAR -> BodyCopy("These photos may show the same scene, even on different days. Pin a take to keep it on the shortlist.")
                             ViewGroup.UNREADABLE -> BodyCopy("Download missing originals, reconnect storage or grant access, then add the photos again.")
                             ViewGroup.DUPLICATES -> BodyCopy("These photos match another small preview. Pin a copy to use it instead.")
@@ -200,13 +181,13 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                     }
                 }
             }
-            if (pinButton) Box(Modifier.padding(vertical = 8.dp)) { costButton() }
+            if (pinButton) Box(Modifier.padding(vertical = 8.dp)) { pickButton() }
         }
     }
 
     if (filters) ApprovalDialog({ filters = false }) {
         Title("Your ", "photos", 30)
-        BodyCopy("Groups can overlap. Only approved previews go to OpenAI.", true)
+        BodyCopy("Groups can overlap. Only approved photos can be picked.", true)
         ViewGroup.entries.forEach { option ->
             val count = groups[option].size
             if (count > 0 || option == ViewGroup.PREVIEWS) {
@@ -221,10 +202,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
         Link("Close") { filters = false }
     }
     inspect?.let { photo -> InspectPhoto(t, groups, photo) { inspect = null } }
-    if (confirm && quote != null) ReviewConsent(t, quote, { confirm = false }, { confirm = false; changeScope() }) {
-        confirm = false
-        group = ViewGroup.APPROVED
-    }
+
 }
 
 @Composable
@@ -273,7 +251,7 @@ private fun InspectPhoto(t: Trip, groups: ApprovalGroups, photo: Photo, close: (
         val frame = Modifier.fillMaxWidth().height(windowMetrics().height.dp * .58f)
         if (preview != null) {
             ExactPreview(preview, frame.clickable(enabled = bytes != null, onClickLabel = "Enlarge") { zoom = true }
-                .semantics { contentDescription = "Complete upload preview" }) {
+                .semantics { contentDescription = "Complete photo preview" }) {
                 bytes = it
                 t.imports.inspected = t.imports.inspected + preview.digest
             }
@@ -292,12 +270,12 @@ private fun InspectPhoto(t: Trip, groups: ApprovalGroups, photo: Photo, close: (
             if (excluded) Action("Remove exclusion") { close(); t.exclude(photo) }
         }
         if (!excluded) {
-            BodyCopy("Pinning keeps a photo on the shortlist. OpenAI can still leave it out of the final picks.", true)
+            BodyCopy("Pin an approved photo to keep it in your album.", true)
             Action(if (pinned) "Unpin photo" else "Pin photo", secondary = true) { close(); t.pin(photo) }
         }
         if (photo.time <= 0) Link("Assign a day for this trip") { date = true }
     }
-    if (zoom) bytes?.let { EnlargedPreview(it, "Upload preview") { zoom = false } }
+    if (zoom) bytes?.let { EnlargedPreview(it, "Photo preview") { zoom = false } }
     if (date) {
         val context = LocalContext.current
         DisposableEffect(photo) {

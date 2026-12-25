@@ -1,5 +1,6 @@
 package info.rowesk.triptych
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -11,7 +12,7 @@ internal fun Candidate.sameScene(other: Candidate): Boolean {
     return if (burst) similarTo(other, 14, 45) else similarTo(other, 6, 18)
 }
 
-private fun Candidate.quality(): Double {
+internal fun Candidate.quality(): Double {
     // Cap contrast so texture alone cannot dominate a whole trip.
     val detail = ln(1 + focus.coerceIn(0.0, 45.0))
     val exposure = (abs(light - 128) - 65).coerceAtLeast(0) / 32.0
@@ -62,9 +63,16 @@ internal fun Trip.pickOnDevice() = work("Choosing highlights on this phone", tru
     val readings = imports.measured
     val pinned = imports.pins
     val target = imports.target
+    val signals = try { analyse(approved.values) }
+    catch (e: CancellationException) { throw e }
+    catch (_: Exception) { emptyMap() }
+    catch (_: LinkageError) { emptyMap() }
     val result = withContext(Dispatchers.Default) {
-        onDeviceAlbum(readings.filter { it.photo.uri in approved }, pinned, target)
+        val eligible = readings.filter { it.photo.uri in approved }
+        if (signals.isEmpty()) onDeviceAlbum(eligible, pinned, target)
+        else curatedAlbum(eligible, pinned, target, signals)
     }
     verifySources(result.moments.flatMap { it.frames }.map { approved.getValue(it.photo.uri) }, local = true)
     acceptResult(result)
+    if (signals.isEmpty()) error = "Scene analysis was unavailable. These picks use light, detail and timing only."
 }

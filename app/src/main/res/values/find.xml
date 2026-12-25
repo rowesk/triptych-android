@@ -68,7 +68,7 @@
     <string name="find_choose">Choose photos</string>
     <string name="find_resume">Back to your selection · %1$s</string>
     <string name="find_local">No uploads</string>
-    <string name="find_local_detail">Triptych groups similar shots on your phone. You choose which previews, if any, to send to OpenAI.</string>
+    <string name="find_local_detail">Triptych compares photos on this phone. Download cloud photos before going offline.</string>
     <string name="find_help">Help and privacy</string>
     <string name="find_many">Scan %1$s?</string>
     <string name="find_many_detail">A large scan can take several minutes and use battery and storage. Cloud photos may use mobile data. Scanning on your phone costs no API credit.</string>
@@ -84,14 +84,14 @@
     <string name="find_intro">"Choose your "</string>
     <string name="find_intro_accent">favourites.</string>
     <string name="find_unfinished">Review unfinished</string>
-    <string name="find_interrupted">Open your selection to check progress. OpenAI may have billed an interrupted request. Triptych won’t resend it automatically.</string>
+    <string name="find_interrupted">Open your selection to continue.</string>
     <string name="find_continue_selection">Continue selection</string>
     <string name="find_another">Choose another trip</string>
     <string name="find_start">Get started</string>
     <string name="find_welcome_detail">Pick your album size, from 1 to 100 photos. Swap your favourites and save full-size copies in a new album.</string>
-    <string name="find_account_detail">No account or key needed. Optional OpenAI review uses your own API key and balance.</string>
+    <string name="find_account_detail">Works offline with photos on this phone. No account needed.</string>
     <string name="find_done">Close options</string>
-    <string name="find_manage">Manage selections and key</string>
+    <string name="find_manage">Manage selections</string>
     <string name="find_forget_key">Forget API key</string>
     <string name="find_discard">Discard unfinished selection</string>
     <string name="find_forget">Forget all selections</string>
@@ -99,7 +99,7 @@
     <string name="find_discard_title">Discard unfinished selection?</string>
     <string name="find_forget_detail">Triptych will remove your picks, unfinished imports, exclusions, review progress, reminder and unsent share files. Albums stay on your phone. Shared files may remain available for 24 hours. Recipients can keep copies.</string>
     <string name="find_discard_detail">You’ll lose the current import and exclusions. Your last completed selection and saved albums stay on your phone.</string>
-    <string name="find_discard_review">You’ll lose these photos from the selection and any unfinished review progress. OpenAI may already have charged for a request. Your last completed selection stays on your phone.</string>
+    <string name="find_discard_review">Discard this selection? Saved albums stay on your phone.</string>
     <string name="find_forget_yes">Forget</string>
     <string name="find_discard_yes">Discard</string>
     <string name="find_edit">Continue editing</string>

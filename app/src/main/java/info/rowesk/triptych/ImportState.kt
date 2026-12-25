@@ -21,6 +21,7 @@ class ImportState {
     var digests by mutableStateOf(emptyMap<String, String>())
     var target by mutableIntStateOf(DEFAULT_PICKS)
     var full by mutableStateOf(false)
+    internal val analysis = mutableMapOf<String, Signals>()
     internal var measured = emptyList<Candidate>()
 
     var stats by mutableStateOf<DateStats?>(null)
@@ -55,6 +56,7 @@ class ImportState {
     }
 
     fun reset() {
+        analysis.clear()
         target = DEFAULT_PICKS
         update(emptyList(), emptyList(), emptyList(), selectPhotos(emptyList()), false)
         changed = emptySet()

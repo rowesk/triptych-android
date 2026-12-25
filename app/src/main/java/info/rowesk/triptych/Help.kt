@@ -26,15 +26,9 @@ internal fun diagnosticCode(page: Step): String = "TRIP-" + page.name
     val version = remember(context) {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
-    fun open(url: String) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
-            .onFailure { t.error = context.getString(R.string.help_url_error, url) }
-    }
     Title(stringResource(R.string.help_heading), size = 36)
-    Label(stringResource(R.string.help_build, version, Vision.DISPLAY_MODEL))
-    BodyCopy(stringResource(R.string.help_limits, photoCount(MAX_SOURCE),
-        androidx.compose.ui.res.pluralStringResource(R.plurals.approval_previews, MAX_PHOTOS, MAX_PHOTOS),
-        androidx.compose.ui.res.pluralStringResource(R.plurals.editor_picks, MAX_PICKS, MAX_PICKS)))
+    Label(stringResource(R.string.help_build, version, "Offline"))
+    BodyCopy("Choose up to $MAX_SOURCE photos. Compare up to $MAX_PHOTOS on the shortlist or include all eligible photos. Save up to $MAX_PICKS.")
     BodyCopy(stringResource(R.string.help_support))
     val code = t.lastErrorCode
     if (code.isEmpty()) BodyCopy(stringResource(R.string.help_no_error), true)
@@ -64,13 +58,7 @@ internal fun diagnosticCode(page: Step): String = "TRIP-" + page.name
     if (enabled) ReminderSummary(t, help = true)
     Heading(R.string.help_ai)
     BodyCopy(stringResource(R.string.help_review))
-    BodyCopy(stringResource(R.string.help_billing))
-    if (t.reviewState.receipt.isNotBlank())
-        Note(stringResource(R.string.help_receipt), t.reviewState.receipt)
-    Link(stringResource(R.string.help_usage)) { open("https://platform.openai.com/usage") }
-    Link(stringResource(R.string.help_policy)) { open("https://developers.openai.com/api/docs/guides/your-data") }
     Heading(R.string.help_remember)
-    BodyCopy(stringResource(R.string.help_key))
     BodyCopy(stringResource(R.string.help_local))
     Heading(R.string.help_sharing)
     BodyCopy(stringResource(R.string.help_copies))
