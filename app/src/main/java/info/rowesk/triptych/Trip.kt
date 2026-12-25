@@ -1,0 +1,386 @@
+package info.rowesk.triptych
+
+import android.app.Application
+import android.content.Intent
+import android.util.AtomicFile
+import androidx.compose.runtime.*
+import androidx.core.net.toUri
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.LocalDate
+
+enum class Step { WELCOME, KEY, SOURCE, DATES, PLACE, APPROVE, RESULTS, PHOTO, NAME, SAVED, HELP }
+data class Area(val geo: Geo, val cover: Photo, val count: Int)
+
+class Trip(internal val app: Application) : AndroidViewModel(app) {
+    internal val resolver = app.contentResolver
+    internal val prefs = app.getSharedPreferences("project",0)
+    internal var key by mutableStateOf("")
+    internal var transport: ((String, ByteArray) -> String)? = null
+    private var afterKey = Step.SOURCE
+    private var beforeHelp = Step.WELCOME
+    internal var fromPicker = false
+    private var job: Job? = null
+    private var cancellable by mutableStateOf(false)
+    internal var batch by mutableStateOf(emptyList<Photo>())
+    internal var tags by mutableStateOf(emptyMap<Photo,Geo>())
+    internal var copies by mutableStateOf(emptyMap<Int, String>())
+    internal var imports by mutableStateOf(ImportState())
+    internal val editor = EditorState()
+    internal val saving = SaveState()
+    internal val sharing = ShareState(app)
+    internal val reviewState = ReviewState(prefs)
+    var page by mutableStateOf(Step.WELCOME)
+    var lastErrorCode by mutableStateOf("")
+    private var message by mutableStateOf("")
+    var error: String
+        get() = message
+        set(value) {
+            if (value.isNotBlank()) lastErrorCode = diagnosticCode(page)
+            message = value
+        }
+    var progress by mutableStateOf("")
+    var from by mutableStateOf(LocalDate.now().minusDays(6))
+    var through by mutableStateOf(LocalDate.now())
+    var usePlace by mutableStateOf(false)
+    var includeUnknown by mutableStateOf(false)
+    var areas by mutableStateOf(emptyList<Area>())
+    var previews by mutableStateOf(emptyList<Preview>())
+    var excluded by mutableStateOf(emptySet<String>())
+    var originalCount by mutableIntStateOf(0)
+    var failed by mutableIntStateOf(0)
+    var album by mutableStateOf(Album(emptyList()))
+    var name by mutableStateOf("")
+    var slot by mutableIntStateOf(0)
+    var choice by mutableIntStateOf(0)
+    var saved by mutableIntStateOf(0)
+    var folder by mutableStateOf("")
+    var hasDraft by mutableStateOf(false)
+    var hasImport by mutableStateOf(false)
+    var temporaryAccess by mutableStateOf(false)
+        private set
+    var draftTitle by mutableStateOf("")
+    val hasKey get() = key.isNotEmpty()
+    val unknownCount get() = batch.size-tags.size
+    val selected get() = previews.filterNot { it.photo.uri in excluded }
+    val canCancel get() = cancellable || reviewState.running || saving.running
+    val savedPhotos get() = copies.toSortedMap().values.map { Photo(it,0) }
+    private val manifest = AtomicFile(app.noBackupFilesDir.resolve("selection.json"))
+    private companion object {
+        // A replacement activity must read behind any write or deletion still in progress.
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val storage = Dispatchers.IO.limitedParallelism(1)
+    }
+    private var writer: Job? = null
+    private var loaded = false
+
+    fun go(step: Step) {
+        if (step == Step.HELP && page != Step.HELP) beforeHelp = page
+        if (page == Step.SAVED && step != page) sharing.reset()
+        if (page == Step.APPROVE && step == Step.WELCOME && hasImport) rememberImport()
+        error = ""
+        page = step
+    }
+
+    fun addKey(next: Step) {
+        afterKey = next
+        go(Step.KEY)
+    }
+    fun acceptKey(raw: String) {
+        val text = raw.trim()
+        if (!text.startsWith("sk-") || text.length !in 20..512 || text.any { it.code !in 33..126 }) {
+            error = "Paste your complete OpenAI API key. It starts with sk-."
+            return
+        }
+        key = text
+        go(afterKey)
+    }
+    fun forget() { key = ""; go(Step.WELCOME) }
+    fun start() {
+        discardImport()
+        from = LocalDate.now().minusDays(6)
+        through = LocalDate.now()
+        go(Step.SOURCE)
+    }
+    fun back() {
+        if (progress.isNotEmpty()) {
+            when {
+                reviewState.running -> { reviewState.stop(); progress = "Stopping after this request" }
+                saving.running -> { saving.stop(); progress = "Stopping after this photo" }
+                cancellable -> job?.cancel()
+            }
+            return
+        }
+        if (editorBack()) return
+        go(when (page) {
+            Step.KEY -> afterKey
+            Step.HELP -> beforeHelp
+            Step.WELCOME,Step.SOURCE,Step.RESULTS,Step.SAVED -> Step.WELCOME
+            Step.DATES -> Step.SOURCE
+            Step.PLACE -> Step.DATES
+            Step.APPROVE -> if (fromPicker) Step.SOURCE else if (usePlace && areas.isNotEmpty()) Step.PLACE else Step.DATES
+            Step.PHOTO,Step.NAME -> Step.RESULTS
+        })
+    }
+    internal fun work(title: String, cancel: Boolean = false, run: suspend () -> Unit) {
+        if (job?.isActive == true) return
+        error = ""
+        progress = title
+        cancellable = cancel
+        job = viewModelScope.launch {
+            try { run() }
+            catch (e: CancellationException) { throw e }
+            catch (e: ReviewError) { error = e.message.orEmpty() }
+            catch (_: Exception) { error = "Could not read or write these photos. Check access and free space, then try again." }
+            finally { progress = ""; cancellable = false }
+        }
+    }
+
+    private fun project() = Project(album,name,folder,copies,editor.pins,editor.digests,saving.toJson())
+
+    // A pending MediaStore row must never be published if commit failed.
+    private fun storeDraft(encoded: String): Boolean {
+        val edit = prefs.edit()
+        edit.putString("draft",encoded)
+        return edit.commit()
+    }
+
+    internal fun remember(): Boolean {
+        val ok = runCatching {
+            val encoded = project().encode()
+            Project.decode(encoded)
+            storeDraft(encoded)
+        }.getOrDefault(false)
+        if (ok) {
+            hasDraft = true
+            draftTitle = folder.ifBlank { name }
+        } else error = "Couldn’t keep that change. Free some space and try again."
+        return ok
+    }
+
+    private fun install(p: Project) {
+        saving.restore(p.export,p.folder,p.copies,p.album.moments.size)
+        album = p.album
+        name = p.name
+        folder = p.folder
+        copies = p.copies
+        saved = 0
+        slot = 0
+        choice = album.moments.first().choice
+        editor.reset()
+        editor.pins = p.pins
+        editor.digests = p.digests
+        draftTitle = folder.ifBlank { name }
+        hasDraft = true
+    }
+
+    // The previous project and its grants remain usable until the new record is durable.
+    internal suspend fun acceptResult(result: Album) {
+        val keep = result.moments.flatMap { it.frames }.mapTo(mutableSetOf()) { it.photo.uri }
+        val pins = imports.pins.intersect(result.moments.map { it.pick.photo.uri }.toSet())
+        val next = Project(result,result.suggestedName(),"",emptyMap(),pins,
+            imports.digests.filterKeys { it in keep },null)
+        val success = withContext(storage) {
+            if (imports.direct.isNotEmpty()) retain(keep)
+            val encoded = next.encode()
+            Project.decode(encoded)
+            storeDraft(encoded)
+        }
+        if (!success) throw ReviewError("Free some space and reopen your picks. Don’t send another request.")
+        install(next)
+        beginEditSession()
+        discardImport()
+        Reminders.cancel(app)
+        go(Step.RESULTS)
+    }
+
+    private suspend fun readProject() {
+        val raw = prefs.getString("draft",null) ?: return
+        val parsed = withContext(storage) { Project.decode(raw) }
+        install(parsed)
+    }
+
+    fun restore() {
+        work("Checking your album") {
+            if (!hasDraft) readProject()
+            if (!hasDraft) throw ReviewError("There’s no saved selection on this phone.")
+            go(if (saving.started) Step.SAVED else Step.RESULTS)
+            if (saving.started) verifyCopies()
+        }
+    }
+
+    fun onResume() {
+        if (!loaded) {
+            loaded = true
+            if (!prefs.contains("draft") && !manifest.baseFile.exists() && !app.noBackupFilesDir.resolve("selection.json.bak").exists()) return
+            work("Opening your trip") {
+                try {
+                    readProject()
+                    if (saving.started) verifyCopies()
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = "Couldn’t open your last album. Your Gallery copies are still on your phone." }
+                try { readImport() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { error = "Couldn’t reopen the unfinished selection. Check usage before starting again." }
+            }
+        } else if (saving.started && (page == Step.WELCOME || page == Step.SAVED)) {
+            work("Checking your album") { verifyCopies() }
+        }
+    }
+
+    fun resumeImport() {
+        if (previews.isNotEmpty()) go(Step.APPROVE)
+        else error = "Choose photos to start a selection."
+    }
+
+    // Only the newest immutable snapshot goes to disk. Never write a credential or raw GPS tag.
+    internal fun rememberImport() {
+        hasImport = previews.isNotEmpty()
+        writer?.cancel()
+        writer = viewModelScope.launch {
+            yield()
+            if (!writeImport()) error = "Free some space to keep this selection if you leave the app."
+        }
+    }
+
+    internal suspend fun flushImport(): Boolean {
+        writer?.cancelAndJoin()
+        return writeImport()
+    }
+
+    private suspend fun writeImport(): Boolean {
+        if (previews.isEmpty()) return false
+        val state = imports.snapshot()
+        val direct = imports.direct
+        val frozen = previews
+        val omitted = excluded
+        val header = JSONObject().put("from",from.toEpochDay()).put("through",through.toEpochDay())
+            .put("picker",fromPicker).put("place",usePlace).put("unknown",includeUnknown)
+            .put("count",originalCount).put("failed",failed)
+        return withContext(storage) {
+            try {
+                val json = header.put("source",state()).put("previews",JSONArray(frozen.map { it.record() }))
+                    .put("excluded",JSONArray(omitted))
+                val stream = manifest.startWrite()
+                try {
+                    stream.write(json.toString().toByteArray())
+                    manifest.finishWrite(stream)
+                } catch (e: Exception) {
+                    manifest.failWrite(stream)
+                    throw e
+                }
+                reclaimPreviews(frozen)
+                val picked = direct.mapTo(hashSetOf()) { it.uri }
+                // Keep the reviewed shortlist ahead of skipped shots without evicting the last album.
+                val priority = frozen.asSequence().map { it.photo.uri }.filter { it in picked && it !in omitted }
+                val granted = retain((priority + picked.asSequence()).distinct().take(MAX_PHOTOS).toSet())
+                if (previews === frozen) temporaryAccess = !granted || picked.size > MAX_PHOTOS
+                true
+            } catch (_: Exception) { false }
+        }
+    }
+
+    private suspend fun readImport() {
+        val raw = withContext(storage) {
+            try { JSONObject(String(manifest.readFully())) }
+            catch (_: java.io.FileNotFoundException) { null }
+        } ?: return
+        val (state,frozen,omitted) = withContext(storage) {
+            val state = ImportState().apply { restore(raw.getJSONObject("source")) }
+            val rows = raw.getJSONArray("previews")
+            require(rows.length() in 1..MAX_SOURCE)
+            val previews = List(rows.length()) { restorePreview(rows.getJSONObject(it)) }
+            require(previews.map { it.photo.uri }.toSet().size == previews.size)
+            require(previews.all { it.photo.uri in state.digests })
+            val omitted = raw.getJSONArray("excluded")
+            Triple(state,previews,List(omitted.length()) { omitted.getString(it) }.toSet())
+        }
+        val start = LocalDate.ofEpochDay(raw.getLong("from"))
+        val end = LocalDate.ofEpochDay(raw.getLong("through"))
+        require(!end.isBefore(start))
+        fromPicker = raw.getBoolean("picker")
+        usePlace = raw.getBoolean("place")
+        includeUnknown = raw.getBoolean("unknown")
+        originalCount = raw.getInt("count")
+        failed = raw.getInt("failed")
+        from = start
+        through = end
+        imports = state
+        val retained = withContext(storage) { resolver.persistedUriPermissions.map { it.uri.toString() }.toSet() }
+        temporaryAccess = state.direct.any { it.uri !in retained }
+        previews = frozen
+        excluded = omitted
+        hasImport = true
+    }
+
+    private fun retain(uris: Set<String>): Boolean {
+        val retained = resolver.persistedUriPermissions.mapTo(hashSetOf()) { it.uri.toString() }
+        var complete = true
+        for (uri in uris) if (uri !in retained) {
+            val link = uri.toUri()
+            if (link.authority == app.packageName + ".share") continue
+            runCatching { resolver.takePersistableUriPermission(link,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                .onFailure { complete = false }
+        }
+        return complete
+    }
+    private fun releaseExcept(keep: Set<String>) {
+        resolver.persistedUriPermissions.filterNot { it.uri.toString() in keep }.forEach {
+            runCatching { resolver.releasePersistableUriPermission(it.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+    fun discardImport() {
+        writer?.cancel()
+        clearThumbs()
+        hasImport = false
+        temporaryAccess = false
+        imports.reset()
+        usePlace = false
+        includeUnknown = false
+        previews = emptyList()
+        excluded = emptySet()
+        originalCount = 0
+        failed = 0
+        batch = emptyList()
+        tags = emptyMap()
+        areas = emptyList()
+        editor.manual = false
+        editor.manualChoices = emptyList()
+        val keep = album.moments.flatMap { it.frames }.mapTo(hashSetOf()) { it.photo.uri }
+        // Finish explicit deletion even if the activity closes immediately.
+        CoroutineScope(storage).launch {
+            manifest.delete()
+            reviewState.discard()
+            reclaimPreviews(emptyList())
+            runCatching { releaseExcept(keep) }
+        }
+    }
+
+    fun clearProject() {
+        if (progress.isNotEmpty()) return
+        prefs.edit { clear() }
+        reviewState.reset()
+        saving.reset()
+        sharing.reset()
+        editor.reset()
+        Reminders.cancel(app)
+        hasDraft = false
+        album = Album(emptyList())
+        copies = emptyMap()
+        saved = 0
+        folder = ""
+        name = ""
+        draftTitle = ""
+        lastErrorCode = ""
+        discardImport()
+        go(Step.WELCOME)
+    }
+    override fun onCleared() {
+        key = ""
+        sharing.reset()
+    }
+}

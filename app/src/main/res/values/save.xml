@@ -1,0 +1,49 @@
+<resources>
+    <plurals name="save_total">
+        <item quantity="one">%1$d of %2$d photo saved</item>
+        <item quantity="other">%1$d of %2$d photos saved</item>
+    </plurals>
+    <plurals name="save_unknown">
+        <item quantity="one">Android hasn\'t supplied the size of %1$d photo.</item>
+        <item quantity="other">Android hasn\'t supplied the size of %1$d photos.</item>
+    </plurals>
+    <plurals name="save_missing">
+        <item quantity="one">%1$d photo missing or changed since you saved.</item>
+        <item quantity="other">%1$d photos missing or changed since you saved.</item>
+    </plurals>
+    <plurals name="save_omitted">
+        <item quantity="one">You left %1$d photo out of this album.</item>
+        <item quantity="other">You left %1$d photos out of this album.</item>
+    </plurals>
+    <plurals name="save_remaining">
+        <item quantity="one">%1$d byte left</item>
+        <item quantity="other">%1$d bytes left</item>
+    </plurals>
+    <string name="save_name">Album name</string>
+    <string name="save_button">Create album</string>
+    <string name="save_edit">Edit as new</string>
+    <string name="save_edit_detail">You can change these picks and save a new album. Copies already in Gallery will stay where they are.</string>
+    <string name="save_view_first">View first photo</string>
+    <string name="save_first">On your phone</string>
+    <string name="save_none">No photos saved</string>
+    <string name="save_some">Partly saved</string>
+    <string name="save_done">Album saved</string>
+    <string name="save_originals">Triptych will copy %1$s at full size. Originals stay in place. Copies can include location tags, camera details and motion footage.</string>
+    <string name="save_order">Sort by filename to see your order. Gallery may use the date instead.</string>
+    <string name="save_collision">Triptych adds a number for folders it can see. Android can hide other apps\' folders.</string>
+    <string name="save_retry">Retry missing photos</string>
+    <string name="save_check">Check files again</string>
+    <string name="save_rename">Change folder name</string>
+    <string name="save_skip">Leave out photo %1$d</string>
+    <string name="save_restore">Restore a copy of photo %1$d</string>
+    <string name="save_retry_one">Retry photo %1$d</string>
+    <string name="save_find">Find original for photo %1$d</string>
+    <string name="save_include">Add back photo %1$d</string>
+    <string name="save_view">View saved photo %1$d</string>
+    <string name="save_view_moved">View moved photo %1$d</string>
+    <string name="save_path">Copy folder path</string>
+    <string name="save_empty">Your picks are still available here. Retry, find the original or edit your picks to replace a photo.</string>
+    <string name="save_repair">Retry makes a new copy for each missing file. Leave a photo out to skip it when saving or sharing.</string>
+    <string name="save_files">Show saved files</string>
+    <string name="save_hide">Hide saved files</string>
+</resources>

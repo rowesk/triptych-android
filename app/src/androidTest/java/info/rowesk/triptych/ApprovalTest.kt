@@ -1,0 +1,88 @@
+package info.rowesk.triptych
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+
+class ApprovalTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun panorama(): ByteArray {
+        val wide = Bitmap.createBitmap(512, 64, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(wide)
+        canvas.drawColor(Color.WHITE)
+        canvas.drawRect(0f, 0f, 64f, 64f, Paint().apply { color = Color.RED })
+        canvas.drawRect(448f, 0f, 512f, 64f, Paint().apply { color = Color.BLUE })
+        val jpeg = ByteArrayOutputStream().also { wide.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        wide.recycle()
+        return jpeg.toByteArray()
+    }
+
+    @Test fun panoramaShowsBothEndsWithoutApprovingOrExcludingOnTap() {
+        val source = Photo("content://triptych.test/panorama", 0)
+        val preview = Preview(source, panorama(), 512, 64)
+        val trip = ui.activity.trip
+        ui.runOnIdle {
+            trip.transport = { _, _ -> error("Inspection must stay local") }
+            trip.imports.sources = listOf(source)
+            trip.previews = listOf(preview)
+            trip.go(Step.APPROVE)
+        }
+        ui.onNodeWithContentDescription("Inspect preview 1").performClick()
+        ui.waitUntil(5000) { preview.digest in trip.imports.inspected }
+        val pixels = ui.onNodeWithContentDescription("Complete upload preview").captureToImage().toPixelMap()
+        val left = pixels[pixels.width / 16, pixels.height / 2]
+        val right = pixels[pixels.width * 15 / 16, pixels.height / 2]
+        assertTrue("Left edge missing", left.red > .8f && left.blue < .2f)
+        assertTrue("Right edge missing", right.blue > .8f && right.red < .2f)
+        ui.onNodeWithText("Close").performClick()
+        ui.onNodeWithContentDescription("Preview 1").assertIsOn()
+        ui.runOnIdle {
+            assertEquals(listOf(preview), trip.selected)
+            assertFalse(trip.hasKey)
+        }
+    }
+
+    @Test fun fullReviewNeedsSeparateConsentAndACurrentQuote() {
+        val jpeg = panorama()
+        val previews = List(201) { Preview(Photo("content://triptych.test/full/$it", 0), jpeg, 512, 64) }
+        val trip = ui.activity.trip
+        var sends = 0
+        ui.runOnIdle {
+            trip.transport = { _, _ -> sends++; error("Consent cannot start a review") }
+            trip.acceptKey("sk-" + "fixture".repeat(4))
+            trip.imports.sources = previews.map { it.photo }
+            trip.imports.full = true
+            trip.previews = previews
+            trip.go(Step.APPROVE)
+        }
+        val quote = trip.reviewQuote()
+        assertEquals(3, quote.requests)
+        ui.waitUntil(5000) {
+            ui.onAllNodes(hasText("Check cost and send") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Check cost and send").performClick()
+        val consent = ui.onNodeWithText("I approve up to 3 paid requests for this selection")
+        val send = ui.onNodeWithText("Send 201 previews")
+        if (quote.available) {
+            consent.performScrollTo().assertIsOff()
+            send.assertIsNotEnabled()
+            consent.performClick().assertIsOn()
+            send.assertIsEnabled()
+        } else {
+            ui.onNodeWithText(quote.estimate).assertExists()
+            consent.assertDoesNotExist()
+            send.assertDoesNotExist()
+        }
+        ui.onNodeWithText("Cancel").performScrollTo().performClick()
+        assertEquals(0, sends)
+    }
+}

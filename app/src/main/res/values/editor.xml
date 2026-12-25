@@ -1,0 +1,10 @@
+<resources>
+    <plurals name="editor_picks">
+        <item quantity="one">%d pick</item>
+        <item quantity="other">%d picks</item>
+    </plurals>
+    <plurals name="editor_alternatives">
+        <item quantity="one">%d alternative</item>
+        <item quantity="other">%d alternatives</item>
+    </plurals>
+</resources>

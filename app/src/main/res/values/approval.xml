@@ -1,0 +1,26 @@
+<resources>
+    <plurals name="approval_previews">
+        <item quantity="one">%1$d preview</item>
+        <item quantity="other">%1$d previews</item>
+    </plurals>
+    <plurals name="approval_send">
+        <item quantity="one">Send %1$d preview</item>
+        <item quantity="other">Send %1$d previews</item>
+    </plurals>
+    <plurals name="approval_requests">
+        <item quantity="one">%1$d paid request</item>
+        <item quantity="other">%1$d paid requests</item>
+    </plurals>
+    <plurals name="approval_completed">
+        <item quantity="one">Triptych kept the result of %1$d request.</item>
+        <item quantity="other">Triptych kept the results of %1$d requests.</item>
+    </plurals>
+    <plurals name="approval_private">
+        <item quantity="one">Check %1$d possible private item</item>
+        <item quantity="other">Check %1$d possible private items</item>
+    </plurals>
+    <plurals name="approval_changed">
+        <item quantity="one">%1$d photo changed since the last scan</item>
+        <item quantity="other">%1$d photos changed since the last scan</item>
+    </plurals>
+</resources>

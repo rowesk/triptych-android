@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{title}} · Triptych</title>
+<style>
+*{box-sizing:border-box}
+html{scrollbar-gutter:stable}
+body{margin:0 auto;padding:0 4vw 6vw;background:#fcfbf7;color:#17201e;font:16px system-ui;max-width:1640px}
+header,nav{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+header{padding:24px 0;border-bottom:1px solid #dcdcd4}
+b{font:bold 26px Georgia;letter-spacing:-1.5px}b i{color:#284abb}
+h1{text-align:center;margin:6vw auto;font:italic 400 clamp(44px,8vw,120px)/1 Georgia;letter-spacing:-.055em;overflow-wrap:anywhere}
+main{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(8px,1vw,18px)}
+figure{margin:0;min-width:0}
+button{font:inherit;cursor:pointer;border:0;background:none;padding:0;color:inherit;min-width:48px;min-height:48px}
+button:focus-visible{outline:3px solid #284abb;outline-offset:3px}
+.tile{display:block;width:100%;text-align:left;border-radius:9px}
+.tile:nth-child(7n+1),.tile:last-child{grid-column:span 2}
+.tile:only-child{grid-column:1/-1}
+img{width:100%;height:100%;object-fit:contain;display:block}
+.tile img{height:clamp(120px,21vw,348px);background:#eeeee8;border-radius:9px}
+.tile:only-child img{height:auto;max-height:78vh}
+.tile span{display:block;padding:6px 0;color:#555c57;font-variant-numeric:tabular-nums}
+footer{margin-top:32px;color:#555c57}
+dialog{margin:0;border:none;padding:0;background:#131514;color:white;max-width:none;max-height:none;width:100vw;height:100vh;height:100dvh}
+dialog:not([open]){display:none}
+dialog[open]{display:flex;flex-direction:column}
+dialog h2{position:absolute;clip-path:inset(50%);height:1px;overflow:hidden;margin:0}
+dialog::backdrop{background:#131514}
+nav{justify-content:center;padding:12px 10px calc(12px + env(safe-area-inset-bottom,0px));gap:8px}
+nav button{padding:10px 12px;border-radius:8px;background:#2b302e;overflow-wrap:anywhere}
+nav button:focus-visible,#stage:focus-visible{outline:3px solid #a4c5ff;outline-offset:-3px}
+output{padding:0 6px;font-variant-numeric:tabular-nums}
+#stage{flex:1 0 96px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y pinch-zoom}
+#stage.large{touch-action:auto}
+.large img{width:250%;height:250%;max-width:none}
+html:has(dialog[open]){overflow:hidden}
+@media(max-width:760px){main{grid-template-columns:repeat(2,minmax(0,1fr))}.tile img{height:45vw}h1{margin:40px auto}}
+</style>
+<noscript><style>main{display:block}figure{margin-bottom:24px}figure img{height:auto}</style></noscript>
+</head>
+<body>
+<header><b><i aria-hidden="true">▰</i> Triptych</b>{{quantity}}</header>
+<h1 dir="auto">{{title}}</h1>
+<main><!--frames--></main>
+<footer>Made with Triptych</footer>
+<dialog aria-labelledby="viewer">
+  <h2 id="viewer">Photo viewer</h2>
+  <div id="stage" tabindex="0" role="region" aria-label="Photo"></div>
+  <nav aria-label="Photo controls">
+    <button id="prev" hidden>Previous</button>
+    <output aria-live="polite" aria-atomic="true"></output>
+    <button id="next" hidden>Next</button>
+    <button id="zoom">Zoom in</button>
+    <button id="close" autofocus>Close</button>
+  </nav>
+</dialog>
+<script>
+(() => {
+  const q = s => document.querySelector(s);
+  const box = q('dialog'), stage = q('#stage'), image = new Image();
+  // Static viewers get the same full frames in document order.
+  if (!box.showModal) return;
+  const tiles = Array.from(document.querySelectorAll('main figure'), (item, i) => {
+    const button = document.createElement('button');
+    button.className = 'tile';
+    button.setAttribute('aria-label', 'Open ' + item.querySelector('img').alt);
+    button.append(...item.childNodes);
+    button.onclick = () => show(i);
+    item.replaceWith(button);
+    return button;
+  });
+  let pos = 0, start = null;
+  function zoom(large) {
+    stage.classList.toggle('large', large);
+    stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+    stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+    q('#zoom').textContent = large ? 'Fit photo' : 'Zoom in';
+  }
+  function show(n) {
+    pos = (n + tiles.length) % tiles.length;
+    const tile = tiles[pos].querySelector('img');
+    image.src = tile.src;
+    image.alt = tile.alt;
+    if (!box.open) { stage.replaceChildren(image); box.showModal(); }
+    q('output').textContent = (pos + 1) + ' of ' + tiles.length;
+    zoom(false);
+  }
+  q('#zoom').onclick = () => zoom(!stage.classList.contains('large'));
+  q('#close').onclick = () => box.close();
+  box.onclose = () => { if (!box.open) { start = null; image.remove(); image.removeAttribute('src'); } };
+  if (tiles.length < 2) return;
+  q('#prev').hidden = q('#next').hidden = false;
+  q('#prev').onclick = () => show(pos - 1);
+  q('#next').onclick = () => show(pos + 1);
+  box.onkeydown = event => {
+    if (event.target === stage && stage.classList.contains('large')) return;
+    if (event.key === 'ArrowRight') show(pos + 1);
+    if (event.key === 'ArrowLeft') show(pos - 1);
+  };
+  stage.addEventListener('touchstart', e => {
+    start = e.touches.length === 1 && !stage.classList.contains('large') ? e.touches[0] : null;
+  }, { passive: true });
+  stage.addEventListener('touchcancel', () => { start = null; });
+  stage.addEventListener('touchend', e => {
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.clientX;
+    const dy = e.changedTouches[0].clientY - start.clientY;
+    start = null;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) show(pos + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+})();
+</script>
+</body>
+</html>
