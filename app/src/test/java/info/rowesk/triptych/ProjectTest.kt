@@ -36,4 +36,12 @@ class ProjectTest {
         invalid { it.getJSONArray("moments").apply { put(getJSONObject(0)) } }
         invalid { it.getJSONArray("moments").getJSONObject(0).getJSONArray("frames").getJSONArray(0).put(0,"file:///tmp") }
     }
+
+    @Test fun largeDraftAndShortfallSurviveRestore() {
+        val items = List(100) { Photo("content://test/$it", it.toLong()) }
+        val full = project.copy(album = manualAlbum(items), pins = emptySet(), digests = emptyMap())
+        assertEquals(full, Project.decode(full.encode()))
+        val fewer = full.copy(album = manualAlbum(items.take(37)).copy(shortOf = 50))
+        assertEquals(fewer, Project.decode(fewer.encode()))
+    }
 }

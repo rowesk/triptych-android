@@ -5,7 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ln
 
-private fun Candidate.sameScene(other: Candidate): Boolean {
+internal fun Candidate.sameScene(other: Candidate): Boolean {
     val burst = photo.time > 0 && other.photo.time > 0 &&
         abs(photo.time - other.photo.time) <= 180_000
     return if (burst) similarTo(other, 14, 45) else similarTo(other, 6, 18)
@@ -18,16 +18,17 @@ private fun Candidate.quality(): Double {
     return detail - exposure + pixels.coerceIn(0, 4_000_000) / 16_000_000.0
 }
 
-internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>): Album {
+internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>, target: Int = DEFAULT_PICKS): Album {
+    require(target in 1..MAX_PICKS)
     val pool = approved.sortedByDescending { it.photo.uri in pins }.distinctBy { it.digest }
     val picks = pool.filter { it.photo.uri in pins }.toMutableList()
-    if (picks.size > MAX_PICKS) throw ReviewError("Unpin some photos to keep up to $MAX_PICKS picks.")
+    if (picks.size > target) throw ReviewError("You pinned ${picks.size} photos. Increase the album size or unpin some photos.")
     val remaining = pool.filter { it.photo.uri !in pins && it.light in 6..249 && it.focus > 1.0 }
         .sortedByDescending { it.quality() }.toMutableList()
     val days = remaining.associateWith { if (it.photo.time > 0) it.photo.time.localDate() else null }
     val counts = picks.groupingBy { if (it.photo.time > 0) it.photo.time.localDate() else null }.eachCount().toMutableMap()
     remaining.removeAll { candidate -> picks.any { it.sameScene(candidate) } }
-    while (picks.size < MAX_PICKS && remaining.isNotEmpty()) {
+    while (picks.size < target && remaining.isNotEmpty()) {
         val best = remaining.maxBy { candidate ->
             val day = days[candidate]
             val recently = candidate.photo.time > 0 && picks.any {
@@ -53,15 +54,16 @@ internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>): Album 
             Frame(it.photo, "Similar framing and light.")
         }.toList()
         Moment(listOf(Frame(pick.photo, reason)) + matches)
-    }, byDate = true)
+    }, byDate = true, shortOf = target.takeIf { picks.size < it })
 }
 
 internal fun Trip.pickOnDevice() = work("Choosing highlights on this phone", true) {
     val approved = selected.associateBy { it.photo.uri }
     val readings = imports.measured
     val pinned = imports.pins
+    val target = imports.target
     val result = withContext(Dispatchers.Default) {
-        onDeviceAlbum(readings.filter { it.photo.uri in approved }, pinned)
+        onDeviceAlbum(readings.filter { it.photo.uri in approved }, pinned, target)
     }
     verifySources(result.moments.flatMap { it.frames }.map { approved.getValue(it.photo.uri) }, local = true)
     acceptResult(result)

@@ -66,7 +66,8 @@ internal fun <T> groups(items: List<T>): List<List<T>> {
     }
 }
 
-internal class ReviewPlan(val images: List<ReviewImage>) {
+internal class ReviewPlan(val images: List<ReviewImage>, val target: Int = DEFAULT_PICKS) {
+    init { require(target in 1..MAX_PICKS) }
     private val origin = images.asSequence().map { it.photo.time }.filter { it > 0 }.minOrNull()?.localDate()
     val days = images.map {
         if (it.photo.time > 0 && origin != null)
@@ -74,7 +75,7 @@ internal class ReviewPlan(val images: List<ReviewImage>) {
     }
     val signature: String = run {
         val sha = MessageDigest.getInstance("SHA-256")
-        sha.update("album-v1/${Vision.MODEL}/$MAX_PHOTOS/$MAX_PICKS\n".toByteArray())
+        sha.update("album-v1/${Vision.MODEL}/$MAX_PHOTOS/$target\n".toByteArray())
         // A change of device time zone must not make completed batches look new.
         images.forEach { item ->
             sha.update("${item.photo.uri.length}:${item.photo.uri}:${item.photo.time}:${item.digest}\n".toByteArray())
@@ -87,19 +88,19 @@ internal class ReviewPlan(val images: List<ReviewImage>) {
         val first = groups(images.indices.toList())
         first.forEach { ids ->
             val labels = ids.map { days[it] }
-            add(Pass(Vision.size(labels,ids.map { images[it].size }),
-                Vision.textTokens(labels) + ids.sumOf { images[it].tokens }))
+            add(Pass(Vision.size(labels,ids.map { images[it].size },target),
+                Vision.textTokens(labels,target) + ids.sumOf { images[it].tokens }))
         }
         // Until nominations arrive, budget each finalist at the largest preview size.
         val largest = images.maxOf { it.size }
         val maxTokens = images.maxOf { it.tokens }
         var batches = first.size
         while (batches > 1) {
-            val next = groups(List(batches * MAX_PICKS) { 0 })
+            val next = groups(List(batches * target) { 0 })
             next.forEach { ids ->
                 val labels = List(ids.size) { Int.MAX_VALUE }
-                add(Pass(Vision.size(labels,List(ids.size) { largest }),
-                    Vision.textTokens(labels) + ids.size * maxTokens))
+                add(Pass(Vision.size(labels,List(ids.size) { largest },target),
+                    Vision.textTokens(labels,target) + ids.size * maxTokens))
             }
             batches = next.size
         }
@@ -109,7 +110,7 @@ internal class ReviewPlan(val images: List<ReviewImage>) {
     fun quote(progress: ReviewProgress, today: LocalDate = LocalDate.now()): ReviewQuote {
         val valid = maximum > 0 && images.distinctBy { it.photo.uri }.size == images.size &&
             images.all { it.width in 1..512 && it.height in 1..512 && it.size in 1..524288 && it.digest.isNotEmpty() } &&
-            passes.all { it.bytes <= 512_000_000 && it.tokens + Vision.LIMIT <= 1_050_000 }
+            passes.all { it.bytes <= 512_000_000 && it.tokens + Vision.outputLimit(target) <= 1_050_000 }
         val current = TerraPrice.current(today)
         val remaining = if (progress.finished) emptyList() else passes.drop(progress.completed)
         val estimate = when {
@@ -117,8 +118,8 @@ internal class ReviewPlan(val images: List<ReviewImage>) {
             progress.finished -> "No new charge"
             !current -> "Estimate unavailable. Check current OpenAI pricing."
             else -> {
-                val typical = remaining.sumOf { TerraPrice.usd(it.tokens,2000) }
-                val high = remaining.sumOf { TerraPrice.usd(it.tokens,Vision.LIMIT) }
+                val typical = remaining.sumOf { TerraPrice.usd(it.tokens,1000 + 50 * target) }
+                val high = remaining.sumOf { TerraPrice.usd(it.tokens,Vision.outputLimit(target)) }
                 "USD ${TerraPrice.format(typical)} to ${TerraPrice.format(high)}"
             }
         }
@@ -133,7 +134,7 @@ internal class ReviewPlan(val images: List<ReviewImage>) {
                 if (!current) append("Rates need a new check before a multi-request review. ")
                 append("USD $1 per million input tokens and $5 per million output tokens. ")
                 append("We estimate high-detail images from their size using 32 px patches × 1.2, a proxy from GPT-5.6 Terra. ")
-                append("Each request includes labels, instructions, the reply format and 2,000 to 8,000 output tokens including reasoning. ")
+                append("Each request includes labels, instructions, the reply format and ${1000 + 50 * target} to ${Vision.outputLimit(target)} output tokens including reasoning. ")
                 if (maximum > 1) append("Later comparisons budget for the largest previews. ")
                 append("Your bill can differ. This excludes retries and previous charges.")
             }

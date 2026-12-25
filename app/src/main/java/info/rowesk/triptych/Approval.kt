@@ -70,7 +70,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
     val privateCount = groups[ViewGroup.PRIVATE].size
     val changed = groups[ViewGroup.CHANGED].size
     val revision = t.reviewState.revision
-    val quote = key(t.previews, t.excluded, revision) {
+    val quote = key(t.previews, t.excluded, revision, imports.target) {
         val approvedPreviews = remember { t.selected }
         if (approvedPreviews.size <= MAX_PHOTOS) remember { t.reviewQuote(approvedPreviews) }
         else produceState<ReviewQuote?>(null) {
@@ -121,6 +121,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                         Label(if (imports.full) "02  /  Full review" else "02  /  Your shortlist")
                         Text("$approved approved · $excluded excluded · $skipped skipped",
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = Bold)
+                        AlbumSize(t)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 Link(if (group == ViewGroup.PREVIEWS) "Show groups" else group.label) { filters = true }

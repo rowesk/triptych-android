@@ -20,7 +20,7 @@ internal data class Project(
             moments.put(JSONObject().put("frames",frames).put("choice",m.choice))
         }
         return JSONObject().put("name",name).put("folder",folder).put("date",album.byDate)
-            .put("moments",moments).put("copies",JSONObject(copies.mapKeys { it.key.toString() }))
+            .put("shortOf", album.shortOf).put("moments",moments).put("copies",JSONObject(copies.mapKeys { it.key.toString() }))
             .put("pins",JSONArray(pins.intersect(uris)))
             .put("digests",JSONObject(digests.filterKeys { it in uris }))
             .put("export",export).toString()
@@ -49,7 +49,7 @@ internal data class Project(
                     require(seen.add(uri))
                     Frame(Photo(uri, f.getLong(1)), f.get(2) as String)
                 }, index)
-            }, json.get("date") as Boolean)
+            }, json.get("date") as Boolean, json.optInt("shortOf").takeIf { it in (items.length()+1)..MAX_PICKS })
             val folder = json.get("folder") as String
             require(folder.isEmpty() || folder.length <= 160 && folder != "." && folder != ".." &&
                 folder.none { it < ' ' || it in "/\\" })

@@ -215,4 +215,24 @@ class ReviewEngineTest {
         assertTrue(disk!!.receipt.contains("charged"))
         assertFalse(disk!!.receipt.contains("content://"))
     }
+
+    @Test fun sizeTravelsThroughPlanRequestAndValidation() {
+        val small = ReviewPlan(plan(200).images, 10)
+        val large = ReviewPlan(small.images, 100)
+        assertNotEquals(small.signature, large.signature)
+        assertNotEquals(small.quote(ReviewProgress(),today).estimate, large.quote(ReviewProgress(),today).estimate)
+        assertEquals(52, ReviewPlan(plan(5000).images, 100).maximum)
+        val out = java.io.ByteArrayOutputStream()
+        Vision.write(out, listOf(1), 37) { byteArrayOf(1,2,3) }
+        assertEquals(out.size().toLong(), Vision.size(listOf(1),listOf(3),37))
+        val json = JSONObject(out.toString("UTF-8"))
+        assertTrue(json.getString("instructions").contains("Pick 37 "))
+        assertEquals(37, json.getJSONObject("text").getJSONObject("format").getJSONObject("schema")
+            .getJSONObject("properties").getJSONObject("moments").getInt("maxItems"))
+        assertEquals(Vision.outputLimit(37), json.getInt("max_output_tokens"))
+        assertThrows(IllegalArgumentException::class.java) {
+            Vision.read(answer(11), small.images.map { it.photo }, target = 10)
+        }
+        assertEquals(100, Vision.read(answer(100), large.images.map { it.photo }, target = 100).album.moments.size)
+    }
 }

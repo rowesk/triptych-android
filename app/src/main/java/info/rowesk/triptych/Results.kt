@@ -89,6 +89,9 @@ private class GridDrag {
             album.byDate -> "Open a photo to edit it. Switch to Story to reorder."
             else -> "Tap to edit. Hold and drag a photo to move it."
         }, true)
+        album.shortOf?.let { requested ->
+            BodyCopy("You asked for $requested. We found $count distinct picks worth keeping. Use Add photo to include more for free.", true)
+        }
         val dated = album.moments.count { it.pick.photo.time > 0 }
         if (count > 1 && dated == 0) BodyCopy("No capture dates. You can still change the story order.", true)
         if (album.byDate && dated < count) BodyCopy("Photos without dates appear last.", true)

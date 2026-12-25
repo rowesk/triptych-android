@@ -31,7 +31,7 @@ internal class ReviewEngine(
     private val current get() = round[batch]
     private val completed get() = results.length()
     val progress get() = ReviewProgress(completed,uncertain,nominees.isNotEmpty() || previous.isNotEmpty(),done,attempts)
-    val album get() = Album(nominees.ifEmpty { previous }.take(MAX_PICKS))
+    val album get() = Album(nominees.ifEmpty { previous }.take(plan.target))
     val warning get() = if (skipped == 0) "" else
         "Triptych skipped $skipped invalid or repeated choices. Check the picks and add your own."
 
@@ -90,7 +90,7 @@ internal class ReviewEngine(
         val remaining = current.toMutableSet()
         val inherited = previous.associateBy { it.pick.photo.uri }
         val rows = result.getJSONArray("rows")
-        require(rows.length() <= MAX_PICKS)
+        require(rows.length() <= plan.target)
         repeat(rows.length()) { i ->
             val row = rows.getJSONArray(i)
             require(row.length() in 1..7)
@@ -156,7 +156,7 @@ internal class ReviewEngine(
                 throw ReviewError("No reply arrived. The connection or OpenAI service may have failed. You may have been charged. Check usage before trying again.")
             }
             val reply = try {
-                Vision.read(response,current.map { plan.images[it].photo })
+                Vision.read(response,current.map { plan.images[it].photo },target = plan.target)
             } catch (_: Exception) {
                 throw ReviewError("OpenAI returned an incomplete or unusable review. You may have been charged. Check usage before retrying.")
             }

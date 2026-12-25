@@ -9,7 +9,7 @@ internal fun Album.movePick(from: Int, to: Int): Album {
 internal fun Album.removePick(slot: Int, pins: Set<String>): Album {
     require(moments.size > 1 && moments[slot].pick.photo.uri !in pins)
     val remaining = moments.toMutableList().apply { removeAt(slot) }
-    return copy(moments = remaining, byDate = byDate && remaining.size > 1 && remaining.any { it.pick.photo.time > 0 })
+    return copy(moments = remaining, shortOf = null, byDate = byDate && remaining.size > 1 && remaining.any { it.pick.photo.time > 0 })
 }
 
 internal fun manualAlbum(photos: List<Photo>): Album {
@@ -56,5 +56,5 @@ internal fun Album.useLocal(photo: Photo, slot: Int?, pins: Set<String>, digests
         val others = old.frames.filterIndexed { index, _ -> index != old.choice }
         cleaned[slot] = Moment(listOf(frame, old.pick) + others.take(5))
     }
-    return copy(moments = cleaned, byDate = byDate && cleaned.any { it.pick.photo.time > 0 })
+    return copy(moments = cleaned, shortOf = if (slot == null) null else shortOf, byDate = byDate && cleaned.any { it.pick.photo.time > 0 })
 }

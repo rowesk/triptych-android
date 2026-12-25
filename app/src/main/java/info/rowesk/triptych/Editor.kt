@@ -50,7 +50,7 @@ internal fun Trip.beginEditSession() {
 internal fun Trip.startManual() {
     if (page != Step.APPROVE) return
     val approved = selected.map { it.photo }
-    val initial = if (approved.size <= MAX_PICKS) approved else approved.filter { it.uri in imports.pins }
+    val initial = if (approved.size <= imports.target) approved else approved.filter { it.uri in imports.pins }
     editor.manualChoices = initial.takeIf { it.size <= MAX_PICKS }.orEmpty()
     editor.manual = true
     error = if (initial.size > MAX_PICKS) "More than $MAX_PICKS photos are pinned. Choose up to $MAX_PICKS." else ""

@@ -7,7 +7,8 @@ import java.time.YearMonth
 import kotlin.math.*
 
 const val MAX_PHOTOS = 200
-const val MAX_PICKS = 20
+const val DEFAULT_PICKS = 20
+const val MAX_PICKS = 100
 const val MAX_SOURCE = 5000
 
 fun Long.localDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -31,7 +32,7 @@ data class Frame(val photo: Photo, val reason: String)
 data class Moment(val frames: List<Frame>, val choice: Int = 0) {
     val pick get() = frames[choice]
 }
-data class Album(val moments: List<Moment>, val byDate: Boolean = false) {
+data class Album(val moments: List<Moment>, val byDate: Boolean = false, val shortOf: Int? = null) {
     val order get() = if (byDate) moments.indices.sortedBy {
         moments[it].pick.photo.time.takeIf { t -> t > 0 } ?: Long.MAX_VALUE
     } else moments.indices.toList()

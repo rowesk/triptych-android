@@ -87,9 +87,9 @@ class ReviewState(private val prefs: SharedPreferences) {
     }
 }
 
-private fun reviewPlan(previews: List<Preview>) = ReviewPlan(previews.map {
+private fun Trip.reviewPlan(previews: List<Preview>, target: Int = imports.target) = ReviewPlan(previews.map {
     ReviewImage(it.photo,it.width,it.height,it.size,it.digest)
-})
+},target)
 
 fun Trip.reviewQuote(approved: List<Preview> = selected): ReviewQuote {
     val plan = reviewPlan(approved)
@@ -112,13 +112,14 @@ fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confir
     if (approved.isEmpty()) return
     if (key.isEmpty()) { addKey(Step.APPROVE); return }
     val sessionKey = key
+    val requested = imports.target
     work("Checking your review") {
         reviewState.running = true
         reviewState.stopping = false
         try {
             if (!flushImport()) throw ReviewError("Free some space to save your selection before sending.")
             val result = withContext(Dispatchers.IO) {
-                val plan = reviewPlan(approved)
+                val plan = reviewPlan(approved,requested)
                 val engine = reviewState.restore(plan)
                 val quote = plan.quote(engine.progress)
                 if (quote.large && (!allowLarge || confirmation == null))
@@ -131,17 +132,17 @@ fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confir
                         if (reviewState.stopping) throw ReviewError("Review paused. Nothing else will be sent.")
                         verifySources(ids.map { approved[it] })
                         currentCoroutineContext().ensureActive()
-                        if (reviewState.stopping || page != Step.APPROVE || selected != approved || key != sessionKey)
+                        if (reviewState.stopping || page != Step.APPROVE || selected != approved || imports.target != requested || key != sessionKey)
                             throw ReviewError("Review paused. Check the selection before continuing.")
                     },
                     post = { ids, number ->
                         if (reviewState.stopping) throw ReviewError("Review paused. Nothing else will be sent.")
                         val batch = ids.map { approved[it] }
                         val days = ids.map { plan.days[it] }
-                        val bytes = Vision.size(days,batch.map { it.size })
+                        val bytes = Vision.size(days,batch.map { it.size },requested)
                         val step = "request $number of up to ${plan.maximum}"
                         progress = "Sending ${ids.size} previews · $step"
-                        val write = { stream: java.io.OutputStream -> Vision.write(stream,days) { batch[it].jpeg } }
+                        val write = { stream: java.io.OutputStream -> Vision.write(stream,days,requested) { batch[it].jpeg } }
                         val waiting = { progress = "Waiting for Terra · $step" }
                         val fixture = transport
                         if (fixture == null) Vision.send(sessionKey,bytes,write,waiting)
@@ -155,7 +156,7 @@ fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confir
             }
             if (result.first.moments.isEmpty())
                 throw ReviewError("Terra found no strong picks. OpenAI may have charged for the review. Choose your own photos or change the selection.")
-            acceptResult(result.first)
+            acceptResult(result.first.copy(shortOf = requested.takeIf { result.first.moments.size < it }))
             if (result.second.isNotEmpty()) error = result.second
         } finally {
             reviewState.running = false

@@ -81,14 +81,14 @@
     <string name="find_working">Keep Triptych open until this finishes.</string>
     <string name="find_stop_batch">Stop after this batch</string>
     <string name="find_stop_save">Stop after this photo</string>
-    <string name="find_intro">"Choose up to 20 "</string>
+    <string name="find_intro">"Choose your "</string>
     <string name="find_intro_accent">favourites.</string>
     <string name="find_unfinished">Review unfinished</string>
     <string name="find_interrupted">Open your selection to check progress. OpenAI may have billed an interrupted request. Triptych won’t resend it automatically.</string>
     <string name="find_continue_selection">Continue selection</string>
     <string name="find_another">Choose another trip</string>
     <string name="find_start">Get started</string>
-    <string name="find_welcome_detail">Let your phone pick up to 20 highlights. Swap your favourites and save full-size copies in a new album.</string>
+    <string name="find_welcome_detail">Pick your album size, from 1 to 100 photos. Swap your favourites and save full-size copies in a new album.</string>
     <string name="find_account_detail">No account or key needed. Optional OpenAI review uses your own API key and balance.</string>
     <string name="find_done">Close options</string>
     <string name="find_manage">Manage selections and key</string>

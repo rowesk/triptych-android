@@ -21,11 +21,11 @@ class AlbumEditsTest {
 
     @Test fun manualSelectionsAreBoundedAndDistinct() {
         val full = manualAlbum((1..MAX_PICKS).map(::photo))
-        assertThrows(IllegalArgumentException::class.java) { full.useLocal(photo(30), null, emptySet(), emptyMap()) }
+        assertThrows(IllegalArgumentException::class.java) { full.useLocal(photo(MAX_PICKS + 1), null, emptySet(), emptyMap()) }
         assertThrows(IllegalArgumentException::class.java) { manualAlbum(listOf(photo(1), photo(1))) }
         assertThrows(IllegalArgumentException::class.java) { manualAlbum(emptyList()) }
         assertThrows(IllegalArgumentException::class.java) { manualAlbum((0..MAX_PICKS).map(::photo)) }
-        assertEquals(MAX_PICKS, full.useLocal(photo(30), 0, emptySet(), emptyMap()).moments.size)
+        assertEquals(MAX_PICKS, full.useLocal(photo(MAX_PICKS + 1), 0, emptySet(), emptyMap()).moments.size)
     }
 
     @Test fun pinnedPicksSurviveRemovalAndReplacement() {

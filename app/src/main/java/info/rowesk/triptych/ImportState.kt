@@ -19,6 +19,7 @@ class ImportState {
     var pins by mutableStateOf(emptySet<String>())
     var blocked by mutableStateOf(emptySet<String>())
     var digests by mutableStateOf(emptyMap<String, String>())
+    var target by mutableIntStateOf(DEFAULT_PICKS)
     var full by mutableStateOf(false)
     internal var measured = emptyList<Candidate>()
 
@@ -54,6 +55,7 @@ class ImportState {
     }
 
     fun reset() {
+        target = DEFAULT_PICKS
         update(emptyList(), emptyList(), emptyList(), selectPhotos(emptyList()), false)
         changed = emptySet()
         inspected = emptySet()
@@ -79,6 +81,7 @@ class ImportState {
         val photos = sources
         val picked = direct
         val readings = measured
+        val requested = target
         val all = full
         val pinned = pins
         val denied = blocked
@@ -104,7 +107,7 @@ class ImportState {
                     .put(period.count).put(period.cover.uri).put(period.cover.time).put(period.days))
             }
             JSONObject().put("photos", rows).put("direct", JSONArray(picked.map { it.uri }))
-                .put("full", all).put("pins", JSONArray(pinned)).put("blocked", JSONArray(denied))
+                .put("target", requested).put("full", all).put("pins", JSONArray(pinned)).put("blocked", JSONArray(denied))
                 .put("changed", JSONArray(changes)).put("labels", JSONObject(names))
                 .put("places", JSONArray(selected)).put("unknown", JSONArray(untagged))
                 .put("periods", spans).put("start", bounds?.first?.toEpochDay()).put("end", bounds?.second?.toEpochDay())
@@ -151,6 +154,7 @@ class ImportState {
         val selectedPhotos = selectPhotos(readings, pinned)
         val all = json.getBoolean("full")
         reset()
+        target = json.optInt("target", DEFAULT_PICKS).coerceIn(1, MAX_PICKS)
         update(photos, photos.filter { it.uri in picked }, readings, selectedPhotos, all)
         pins = pinned
         blocked = denied

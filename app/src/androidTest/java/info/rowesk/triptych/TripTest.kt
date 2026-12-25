@@ -375,4 +375,53 @@ class TripTest {
         assertEquals((0 until rows.length()).sumOf { rows.getJSONObject(it).getJSONArray("alternatives").length() }, alternates)
         android.util.Log.i("TriptychReplay", "picks=20 swaps=$alternates")
     }
+
+    @Test fun customSizeAndGallerySave() {
+        val photos = names.indices.map(::seed)
+        ui.runOnIdle { trip.pick(photos) }
+        onScreen(Step.APPROVE)
+        click("Album size · 20")
+        val suggestion = hasText("Use suggestion", substring = true)
+        ui.waitUntil(10000) { ui.onAllNodes(suggestion).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(suggestion).assertIsDisplayed()
+        capture("size")
+        ui.onNode(suggestion).performClick()
+        ui.onNode(hasSetTextAction()).assertTextContains(trip.imports.let {
+            suggestedSize(it.measured, it.pins).toString()
+        })
+        click("50")
+        ui.onNode(hasSetTextAction()).performTextReplacement("101")
+        ui.onNodeWithText("Set size").assertIsNotEnabled()
+        ui.onNode(hasSetTextAction()).performTextReplacement("37")
+        click("Set size")
+        ui.onNodeWithText("Album size · 37").assertExists()
+        click("Pick on this phone")
+        onScreen(Step.RESULTS)
+        assertEquals(37, trip.album.moments.size)
+        ui.onNodeWithText("Add photo").assertExists()
+        ui.runOnIdle { trip.name = "Custom $stamp"; trip.save() }
+        onScreen(Step.SAVED)
+        assertEquals(37, trip.saved)
+    }
+
+    @Test fun smallerThanRequestedStillOffersFreeAdditions() {
+        val photos = List(4) { seed(it) }
+        ui.runOnIdle { trip.pick(photos) }
+        onScreen(Step.APPROVE)
+        click("Album size · 20")
+        click("30")
+        click("Set size")
+        ui.runOnIdle {
+            val restored = ImportState()
+            restored.restore(trip.imports.toJson())
+            assertEquals(30, restored.target)
+            restored.restore(trip.imports.toJson().apply { remove("target") })
+            assertEquals(20, restored.target)
+        }
+        click("Pick on this phone")
+        onScreen(Step.RESULTS)
+        ui.onNodeWithText("You asked for 30", substring = true).assertExists()
+        click("Add photo")
+        ui.runOnIdle { assertTrue(trip.editor.browsing) }
+    }
 }

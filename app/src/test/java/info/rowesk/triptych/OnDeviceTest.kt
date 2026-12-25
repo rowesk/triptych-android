@@ -31,4 +31,32 @@ class OnDeviceTest {
         val photos = List(21) { shot(it, 1) }
         onDeviceAlbum(photos, photos.map { it.photo.uri }.toSet())
     }
+
+    @Test fun flexibleTargetsAndFreeEdits() {
+        val rng = Random(77)
+        val photos = List(110) { shot(it, rng.nextLong()) }
+        for (target in listOf(1,10,20,25,30,50,100)) {
+            val album = onDeviceAlbum(photos, emptySet(), target)
+            assertEquals(target, album.moments.size)
+            assertNull(album.shortOf)
+        }
+        for (target in listOf(0,101)) assertThrows(IllegalArgumentException::class.java) {
+            onDeviceAlbum(photos, emptySet(), target)
+        }
+        val few = onDeviceAlbum(photos.take(3), emptySet(), 50)
+        assertEquals(50, few.shortOf)
+        assertEquals(3, few.moments.size)
+        val more = few.useLocal(photos[4].photo, null, emptySet(), emptyMap())
+        assertEquals(4, more.moments.size)
+        assertNull(more.shortOf)
+    }
+
+    @Test fun suggestionsAccountForDaysRepeatsAndPins() {
+        val rng = Random(5)
+        val trip = List(40) { shot(it, rng.nextLong()) }
+        val day = trip.map { it.copy(photo = it.photo.copy(time = 1L)) }
+        assertTrue(suggestedSize(day, emptySet()) < suggestedSize(trip, emptySet()))
+        assertEquals(1, suggestedSize(trip.map { it.copy(hash=0) }, emptySet()))
+        assertEquals(40, suggestedSize(day, day.map { it.photo.uri }.toSet()))
+    }
 }

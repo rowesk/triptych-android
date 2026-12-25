@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.webp" width="100%" alt="Triptych for Android. One holiday. Hundreds of photos. Your favourite twenty.">
+  <img src="docs/cover.webp" width="100%" alt="Triptych for Android. Your holiday, beautifully edited.">
 </p>
 
 <p align="center">
@@ -14,10 +14,12 @@
 
 You took twelve photos of the same view, three of lunch and one blurry picture of your friends that you absolutely want to keep. Pin that one. Triptych can help you choose the rest.
 
-Choose photos or a range of dates, then tap **Pick on this phone**. You get up to 20 highlights in date order. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
+Choose photos or a range of dates, then tap **Album size**. Start with 20, choose 10, 30 or 50, or enter any number from 1 to 100. Triptych can also suggest a size based on the days, different views and pinned photos in your trip.
+
+Tap **Pick on this phone** to see your highlights in date order. If there aren’t enough strong shots, you’ll get fewer. You can add more up to 100 without another review. Open a pick to compare similar takes, swap in a favourite or add anything Triptych missed.
 
 <p align="center">
-  <img src="docs/screens/approve.webp" width="31%" alt="Shortlist of 81 previews with a blue Pick on this phone button">
+  <img src="docs/screens/size.webp" width="31%" alt="Album size dialog suggesting 31 highlights from 81 photos">
   &nbsp;
   <img src="docs/screens/offline.webp" width="31%" alt="Twenty photos selected on the phone, ordered by date">
   &nbsp;
@@ -38,7 +40,7 @@ Choose photos or a range of dates, then tap **Pick on this phone**. You get up t
 
 The local picker can spot similar frames taken days apart. A different angle can fool it, and it can't tell whether someone's eyes are closed. It offers up to six alternatives when it finds close matches. You can always choose manually.
 
-If you opt into GPT-6.1 Terra, check the previews and estimated cost before sending. Triptych holds your key in memory for the session. [See exactly what gets sent](docs/PRIVACY.md#optional-openai-review).
+If you opt into GPT-6.1 Terra, check the previews and estimated cost before sending. Larger albums can require more output tokens and extra rounds of comparison. Triptych holds your key in memory for the session. [See exactly what gets sent](docs/PRIVACY.md#optional-openai-review).
 
 ## Install
 

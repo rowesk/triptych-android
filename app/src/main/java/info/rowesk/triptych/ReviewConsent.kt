@@ -48,7 +48,7 @@ internal fun ReviewRecovery(t: Trip, quote: ReviewQuote) {
     }
     if (useLocal) ApprovalDialog({ useLocal = false }) {
         Title(if (quote.finished) "Open " else "Use partial ", "picks?", 30)
-        BodyCopy("Open up to $MAX_PICKS picks from the available results. This sends nothing to OpenAI.")
+        BodyCopy("Open up to ${t.imports.target} picks from the available results. This sends nothing to OpenAI.")
         PreviousDraft(t) { useLocal = false }
         Action("Open picks") { useLocal = false; t.usePartialReview() }
         Link("Cancel") { useLocal = false }
@@ -96,7 +96,7 @@ internal fun ReviewConsent(t: Trip, quote: ReviewQuote, close: () -> Unit,
         BodyCopy("Faces, places and documents may be recognisable.")
         Link("Inspect approved previews") { showApproved() }
         BodyCopy("Triptych sends still JPEGs up to 512 px and relative trip days. Filenames and GPS tags stay on your phone.", true)
-        BodyCopy("OpenAI can suggest up to $MAX_PICKS picks. It can charge even if it returns none.", true)
+        BodyCopy("OpenAI can suggest up to ${t.imports.target} picks. It can charge even if it returns none.", true)
         if (quote.available) Link(if (details) "Hide estimate and privacy details" else "How we estimate and what OpenAI keeps") { details = !details }
         if (details || !quote.available) {
             BodyCopy(quote.details, true)
