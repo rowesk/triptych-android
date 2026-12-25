@@ -3,13 +3,15 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych 0.8.0 for Android</a></strong>
+  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych-arm64.apk">Download Triptych 0.8.0 for Android · 25 MB</a></strong>
   &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
   &nbsp; · &nbsp; <a href="https://rowesk.info/triptych">Try the demo</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
 </p>
 
-<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; 54.8 MB &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
+<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; ARM64 &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
+
+<p align="center">If your device says the app is incompatible, try the <a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">universal APK · 54.8 MB</a>. Both versions have the same features.</p>
 
 ## The holiday edit
 
@@ -63,6 +65,15 @@ Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Open the project in 
 ```
 
 The debug APK lands in <code>app/build/outputs/apk/debug/</code>. Add <code>-Parm64Only</code> for a smaller ARM64 build. Use <code>-PpreviewApp</code> to install alongside the published app as <code>info.rowesk.triptych.preview</code>. Use <code>-PofflineOnly</code> for <code>info.rowesk.triptych.offline</code> with no provider settings or internet permission.
+
+For a release, build the two APKs separately. Both builds write to the same path. Sign and save each APK before starting the next build.
+
+| Download | Gradle command | Processors |
+| --- | --- | --- |
+| `Triptych-arm64.apk` | `./gradlew :app:assembleRelease -Parm64Only` | ARM64 |
+| `Triptych.apk` | `./gradlew :app:assembleRelease` | ARM64, ARMv7, x86 and x86_64 |
+
+Use the same signing key and version for both. Keep both filenames in each GitHub release so the download links keep working. Include both APKs in `SHA256SUMS`.
 
 With just one disposable emulator connected, run the device suite.
 
