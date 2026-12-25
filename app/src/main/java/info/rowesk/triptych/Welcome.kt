@@ -2,6 +2,7 @@ package info.rowesk.triptych
 
 import android.content.Context
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,66 +13,60 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.core.content.edit
+import java.time.LocalDate
 
 private enum class Confirm { REPLACE, FORGET, DISCARD }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun Home(t: Trip, library: PhotoLibrary) {
     val context = LocalContext.current
     val returning = t.hasDraft || t.hasImport
+    val reminder = hasReminder()
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
-    var manage by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val scale = LocalDensity.current.fontScale
         val compact = maxHeight < 740.dp || scale > 1.25f || maxWidth > 480.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            if (!returning) Postcards()
+            if (!returning && !reminder) Postcards()
             Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)) {
                 Wordmark()
+                ReminderSummary(t)
                 if (!returning) {
                     Title(stringResource(R.string.find_intro), stringResource(R.string.find_intro_accent),
                         if (compact) 32 else 42)
-                    BodyCopy(stringResource(R.string.find_welcome_detail))
-                }
-                if (t.hasImport) {
-                    val dates = t.selected.mapNotNull { it.photo.time.takeIf { time -> time > 0 }?.localDate() }
-                    val first = dates.minOrNull()
-                    val last = dates.maxOrNull()
-                    val count = photoCount(t.selected.size)
-                    Label(stringResource(R.string.find_in_progress))
-                    BodyCopy(if (first == null || last == null) count else
-                        stringResource(R.string.find_trip_summary, dateRange(first, last), count))
-                    if (t.reviewState.pending.isNotEmpty()) {
-                        Note(stringResource(R.string.find_unfinished), stringResource(R.string.find_interrupted))
+                    BodyCopy(stringResource(R.string.home_intro))
+                    BodyCopy(stringResource(R.string.home_offline), true)
+                    Action(stringResource(R.string.find_start)) { t.start() }
+                    Action(stringResource(R.string.home_choose), secondary = true, onClick = library.pick)
+                } else {
+                    val searchFirst = t.hasImport && (!t.hasDraft || t.importUpdatedAt > t.draftUpdatedAt)
+                    if (searchFirst) UnfinishedSearch(t, primary = true) { confirm = Confirm.DISCARD }
+                    if (t.hasDraft && searchFirst) HorizontalDivider()
+                    if (t.hasDraft) LastTrip(t, compact, primary = !searchFirst)
+                    if (t.hasImport && !searchFirst) {
+                        HorizontalDivider()
+                        UnfinishedSearch(t, primary = false) { confirm = Confirm.DISCARD }
                     }
-                    Action(stringResource(R.string.find_continue_selection)) { t.resumeImport() }
-                }
-                if (t.hasDraft) LastTrip(t, compact)
-                Action(stringResource(if (returning) R.string.find_another else R.string.find_start),
-                    secondary = returning) {
-                    if (t.hasImport) confirm = Confirm.REPLACE else t.start()
-                }
-                if (!returning) BodyCopy("Works offline. No account needed.", true)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
-                    }
-                    if (BuildConfig.CLOUD_AVAILABLE) Link("Settings") { t.addKey(Step.WELCOME) }
-                }
-                ReminderSummary(t)
-                if (!t.hasImport && library.canSuggest && library.scope != PhotoScope.NONE &&
-                    suggestionsEnabled(context) && !hasReminder()) SuggestDates(t, library.revision)
-                if (returning) {
                     HorizontalDivider()
-                    Link(stringResource(if (manage) R.string.find_done else R.string.find_manage)) { manage = !manage }
-                    if (manage) {
-                        if (t.hasImport) Link(stringResource(R.string.find_discard)) { confirm = Confirm.DISCARD }
-                        if (returning) Link(stringResource(R.string.find_forget)) { confirm = Confirm.FORGET }
+                    if (t.hasDraft) BodyCopy(stringResource(R.string.home_one_album, t.draftTitle), true)
+                    Action(stringResource(R.string.find_another), secondary = true) {
+                        if (t.hasImport) confirm = Confirm.REPLACE else t.start()
                     }
                 }
+                if (!t.hasImport && library.canSuggest && library.scope != PhotoScope.NONE &&
+                    suggestionsEnabled(context) && !reminder) SuggestDates(t, library.revision)
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
+                    if (BuildConfig.CLOUD_AVAILABLE) Link(stringResource(R.string.home_ai)) { t.addKey(Step.WELCOME) }
+                }
+                if (returning) Command(stringResource(R.string.home_forget)) { confirm = Confirm.FORGET }
             }
         }
     }
@@ -79,27 +74,29 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
         val forget = decision == Confirm.FORGET
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(stringResource(if (forget) R.string.find_forget_title else R.string.find_discard_title)) },
-            text = { Text(stringResource(when {
-                forget -> R.string.find_forget_detail
-                t.reviewState.pending.isNotEmpty() -> R.string.find_discard_review
-                else -> R.string.find_discard_detail
-            })) },
+            title = { Text(stringResource(if (forget) R.string.home_forget_title else R.string.home_discard_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (t.hasDraft) Text(stringResource(
+                        if (forget) R.string.home_forget_album else R.string.home_kept, t.draftTitle))
+                    Text(stringResource(if (forget) R.string.home_forget_detail else R.string.home_discard_detail))
+                }
+            },
             confirmButton = {
-                Link(stringResource(if (forget) R.string.find_forget_yes else R.string.find_discard_yes)) {
+                Link(stringResource(when (decision) {
+                    Confirm.FORGET -> R.string.home_forget_yes
+                    Confirm.REPLACE -> R.string.home_replace_yes
+                    Confirm.DISCARD -> R.string.home_discard_yes
+                })) {
                     when (decision) {
                         Confirm.FORGET -> {
                             t.clearProject()
                             context.getSharedPreferences("finder", Context.MODE_PRIVATE).edit { remove("dismissed") }
                         }
                         Confirm.REPLACE -> t.start()
-                        Confirm.DISCARD -> {
-                            t.discardImport()
-                            Reminders.cancel(context)
-                        }
+                        Confirm.DISCARD -> t.discardImport()
                     }
                     confirm = null
-                    manage = false
                 }
             },
             dismissButton = { Link(stringResource(android.R.string.cancel)) { confirm = null } }
@@ -107,25 +104,76 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
     }
 }
 
-@Composable private fun LastTrip(t: Trip, compact: Boolean) {
-    val photos = t.album.moments.map { it.pick.photo }
-    val dates = photos.filter { it.time > 0 }.map { it.time.localDate() }.sorted()
-    val count = photos.size
-    val cover = t.savedPhotos.firstOrNull() ?: photos.firstOrNull()
+private fun photoDates(photos: List<Photo>): ClosedRange<LocalDate>? {
+    val dated = photos.filter { it.knownDate }
+    val first = dated.minOfOrNull { it.time } ?: return null
+    return first.localDate()..dated.maxOf { it.time }.localDate()
+}
+
+@Composable private fun PhotoSummary(photos: List<Photo>) {
+    val dates = remember(photos) { photoDates(photos) }
+    val count = photoCount(photos.size)
+    BodyCopy(if (dates == null) count else stringResource(R.string.find_trip_summary,
+        dateRange(dates.start, dates.endInclusive), count))
+}
+
+@Composable private fun UnfinishedSearch(t: Trip, primary: Boolean, discard: () -> Unit) {
+    val photos = remember(t.imports) { derivedStateOf { t.localPool().map { it.photo } } }.value
+    Text(stringResource(R.string.home_search), Modifier.semantics { heading() }, fontWeight = Bold)
+    PhotoSummary(photos)
+    val strip = photos.asSequence().filterNot {
+        it.privateHint || it.uri in t.imports.sensitive || it.uri in t.imports.changed
+    }.take(3).toList()
+    if (strip.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        strip.forEach { photo ->
+            Picture(photo, Modifier.weight(1f).height(94.dp).clip(Soft), fit = true)
+        }
+    }
+    if (t.reviewState.pending.isNotEmpty()) BodyCopy(stringResource(R.string.home_interrupted), true)
+    Action(stringResource(R.string.home_review), secondary = !primary) { t.resumeImport() }
+    Command(stringResource(R.string.home_discard), onClick = discard)
+}
+
+@Composable private fun LastTrip(t: Trip, compact: Boolean, primary: Boolean) {
+    val saved = t.readyToShare
+    val photos = t.album.order.mapIndexedNotNull { position, slot ->
+        t.album.moments[slot].pick.photo.takeUnless { saved && position in t.saving.omitted }
+    }
+    val cover = t.coverPhoto()
     val action = when {
         !t.saving.started -> stringResource(R.string.find_edit)
-        t.readyToShare -> stringResource(R.string.find_view)
-        count == t.saving.omitted.size -> stringResource(R.string.find_review_save)
-        else -> stringResource(R.string.find_finish, t.saved, count - t.saving.omitted.size)
+        saved -> stringResource(R.string.home_view)
+        photos.size == t.saving.omitted.size -> stringResource(R.string.find_review_save)
+        else -> stringResource(R.string.find_finish, t.saved, photos.size - t.saving.omitted.size)
     }
-    if (cover != null) Picture(cover, Modifier.fillMaxWidth().height(if (compact) 112.dp else 190.dp).clip(Soft),
-        edge = 760, alt = stringResource(R.string.find_cover, t.draftTitle))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Title(t.draftTitle, size = if (compact) 30 else 37)
-        BodyCopy(if (dates.isEmpty()) photoCount(count)
-            else stringResource(R.string.find_trip_summary, dateRange(dates.first(), dates.last()), photoCount(count)))
+    val title: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Label(stringResource(when {
+                saved -> R.string.home_saved
+                t.saving.started -> R.string.home_saving
+                else -> R.string.home_album
+            }))
+            Title(t.draftTitle, size = if (compact) 30 else 36)
+            PhotoSummary(photos)
+        }
     }
-    Action(action, secondary = t.hasImport) { t.restore() }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth
+        val inset = minOf(168.dp, maxWidth * .38f)
+        val stack = maxWidth - inset < 198.dp * LocalDensity.current.fontScale || t.draftTitle.length > 32
+        if (cover == null) title()
+        else if (stack) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                title()
+                CoverPrint(t, cover, Modifier.size(minOf(width, 188.dp)).align(Alignment.CenterHorizontally).clip(Soft))
+            }
+        } else Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverPrint(t, cover, Modifier.size(inset).clip(Soft))
+            title()
+        }
+    }
+    Action(action, secondary = !primary) { t.restore() }
+    if (!t.saving.started) Link(stringResource(R.string.home_preview)) { t.previewAlbum() }
 }
 
 internal fun suggestionsEnabled(context: Context) =
@@ -133,7 +181,6 @@ internal fun suggestionsEnabled(context: Context) =
 
 internal fun setSuggestionsEnabled(context: Context, enabled: Boolean) {
     context.getSharedPreferences("finder", Context.MODE_PRIVATE).edit { putBoolean("suggest", enabled) }
-    if (!enabled) Reminders.cancel(context)
 }
 
 @Composable private fun SuggestDates(t: Trip, revision: Int) {
@@ -147,20 +194,23 @@ internal fun setSuggestionsEnabled(context: Context, enabled: Boolean) {
     if (prefs.getString("dismissed", null) == id) return
     Column(Modifier.fillMaxWidth().clip(Soft).background(Sky).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Label(stringResource(R.string.find_suggestion))
-        Text(dateRange(period.from, period.through), fontWeight = Bold)
-        BodyCopy(stringResource(R.string.find_suggest_detail, photoCount(period.count), pluralStringResource(R.plurals.find_active, period.days, period.days)))
+        val range = photoDates(t.album.moments.map { it.pick.photo })
+        val revisit = range != null && period.from <= range.endInclusive && period.through >= range.start
+        val dates = dateRange(period.from, period.through)
+        if (!revisit) Label(stringResource(R.string.find_suggestion))
+        Text(if (revisit) stringResource(R.string.home_revisit, dates) else dates,
+            Modifier.semantics { heading() }, fontWeight = Bold)
+        BodyCopy(stringResource(R.string.home_suggest_detail, photoCount(period.count), pluralStringResource(R.plurals.find_active, period.days, period.days)))
         Action(stringResource(R.string.find_review_dates)) {
             t.from = period.from
             t.through = period.through
             t.go(Step.DATES)
         }
-        Link(stringResource(R.string.find_dismiss)) {
+        Command(stringResource(R.string.find_dismiss)) {
             prefs.edit { putString("dismissed", id) }
-            Reminders.cancel(context)
             hidden = true
         }
-        Link(stringResource(R.string.find_disable)) {
+        Command(stringResource(R.string.find_disable)) {
             setSuggestionsEnabled(context, false)
             hidden = true
         }
@@ -170,34 +220,41 @@ internal fun setSuggestionsEnabled(context: Context, enabled: Boolean) {
 @Composable internal fun Key(t: Trip) {
     // Keep pasted credentials out of saved instance state, including during rotation.
     var input by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(t.provider) }
-    Title("Settings", size = 36)
+    var selected by rememberSaveable { mutableStateOf(t.provider) }
+    Title(stringResource(R.string.home_ai), size = 36)
     Note("On this phone · Default", "Photos are picked locally. Adding a key gives you a separate review button. You decide each time whether to send previews.")
     if (t.hasKey) {
         BodyCopy("${t.provider.title} is available for this session.")
-        Link("Remove API key") { t.forget() }
+        Command("Remove API key") { t.forget() }
     }
-    Text("Optional AI review", fontWeight = Bold)
-    Provider.entries.forEach { option ->
-        Row(Modifier.fillMaxWidth().selectable(selected == option, role = androidx.compose.ui.semantics.Role.RadioButton) {
-            selected = option
-            input = ""
-            t.error = ""
-        }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected == option, null)
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(option.title, fontWeight = Bold)
-                BodyCopy(option.company, true)
+    Text("Choose a provider", Modifier.semantics { heading() }, fontWeight = Bold)
+    Column(Modifier.selectableGroup()) {
+        Provider.entries.forEach { option ->
+            Row(Modifier.fillMaxWidth().focusRing(Soft).selectable(
+                selected == option, role = androidx.compose.ui.semantics.Role.RadioButton
+            ) {
+                if (selected != option) {
+                    selected = option
+                    input = ""
+                    t.error = ""
+                }
+            }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected == option, null)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(option.title, fontWeight = Bold)
+                    BodyCopy(option.company, true)
+                }
             }
         }
     }
-    OutlinedTextField(input, { input = it.take(513) }, Modifier.fillMaxWidth(),
-        label = { Text("${selected.company} API key") },
+    Text("${selected.company} API key", fontWeight = Bold)
+    OutlinedTextField(input, { input = it.take(513); t.error = "" }, Modifier.fillMaxWidth()
+        .semantics { contentDescription = "${selected.company} API key" },
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done, autoCorrectEnabled = false),
         singleLine = true, shape = Soft)
     BodyCopy("Your ${selected.company} account pays for reviews. The key stays in memory until you remove it or Android closes the app. Saving a key replaces any previous one.", true)
-    Action("Use this key", input.isNotBlank()) { t.acceptKey(input, selected) }
+    Action(if (t.hasKey) "Replace active key" else "Use this key", input.isNotBlank()) { t.acceptKey(input, selected) }
     Link("Cancel") { t.back() }
 }

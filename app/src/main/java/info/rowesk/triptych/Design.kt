@@ -1,8 +1,7 @@
 package info.rowesk.triptych
 
 import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,7 +9,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -72,7 +80,7 @@ private val Type = Typography(
 @Composable fun Theme(content: @Composable () -> Unit) {
     ObservePhotoAccess()
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Night else Day, typography = Type) {
-        CompositionLocalProvider(LocalContentColor provides Ink) {
+        CompositionLocalProvider(LocalContentColor provides Ink, LocalReducedMotion provides observeReducedMotion()) {
             ProvideTextStyle(Type.bodyLarge, content)
         }
     }
@@ -117,33 +125,78 @@ internal data class WindowMetrics(val width: Int, val height: Int, val fontScale
     Text(value.uppercase(locale), color = Blue, style = Type.labelMedium, letterSpacing = 0.07.em)
 }
 
+// Place before clickable/selectable so the ring observes the same focus target.
+// The outer stroke is drawn last. Neither border changes layout or clips the tap area.
+internal fun Modifier.focusRing(shape: Shape = RectangleShape): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    onFocusChanged { focused = it.isFocused }
+        .then(if (focused) Modifier.border(2.dp, Color.Black, shape).border(4.dp, Color.White, shape) else Modifier)
+}
+
 @Composable fun Action(label: String, enabled: Boolean = true, secondary: Boolean = false, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
     val compact = windowMetrics().height < 600
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        CommandButton(label, Modifier.widthIn(max = 520.dp).fillMaxWidth()
+            .heightIn(min = if (compact) 48.dp else 54.dp), enabled, secondary, inline = false, onClick)
+    }
+}
+
+@Composable internal fun Command(
+    label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit
+) = CommandButton(label, modifier, enabled, secondary = true, inline = true, onClick)
+
+@Composable private fun CommandButton(
+    label: String, modifier: Modifier, enabled: Boolean, secondary: Boolean, inline: Boolean, onClick: () -> Unit
+) {
     Button(
-        onClick, Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 54.dp),
-        enabled = enabled, shape = ButtonShape, interactionSource = source,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        border = if (focused) BorderStroke(3.dp, Ink) else null,
+        onClick, modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).focusRing(ButtonShape),
+        enabled = enabled, shape = ButtonShape,
+        contentPadding = PaddingValues(horizontal = if (inline) 12.dp else 18.dp, vertical = 8.dp),
+        border = if (enabled && secondary) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (secondary) Stone else Blue,
+            containerColor = if (secondary) Paper else Blue,
             contentColor = if (secondary) Ink else MaterialTheme.colorScheme.onPrimary,
             disabledContainerColor = Stone, disabledContentColor = Muted
         )
     ) {
-        Text(label, textAlign = TextAlign.Center)
+        Text(label, fontSize = if (inline) 15.sp else 16.sp, textAlign = TextAlign.Center)
     }
 }
 
-@Composable fun Link(label: String, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val focused by source.collectIsFocusedAsState()
+@Composable internal fun Choice(
+    label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit
+) {
+    val color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else Ink
+    Row(modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(ButtonShape)
+        .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Paper)
+        .focusRing(ButtonShape).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        // Reserve the same space in either state so a selection cannot reflow a row.
+        Canvas(Modifier.size(16.dp)) {
+            if (selected) {
+                val joint = Offset(size.width * .36f, size.height * .77f)
+                drawLine(color, Offset(size.width * .08f, size.height * .5f), joint, 2.dp.toPx(), StrokeCap.Round)
+                drawLine(color, joint, Offset(size.width * .92f, size.height * .22f), 2.dp.toPx(), StrokeCap.Round)
+            } else drawCircle(color, radius = 6.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = color, fontSize = 15.sp, fontWeight = Bold, textAlign = TextAlign.Center)
+    }
+}
+
+private val linkInset = 10.dp
+
+@Composable fun Link(label: String, onClick: () -> Unit) = TextLink(label, Modifier, onClick)
+
+// At the start of an inset header, put the tap padding into the page margin.
+@Composable internal fun RailLink(label: String, onClick: () -> Unit) =
+    TextLink(label, Modifier.offset(x = -linkInset), onClick)
+
+@Composable private fun TextLink(label: String, modifier: Modifier, onClick: () -> Unit) {
     TextButton(
-        onClick, Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-        shape = ButtonShape, interactionSource = source,
-        border = if (focused) BorderStroke(2.dp, Blue) else null,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+        onClick, modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).focusRing(ButtonShape),
+        shape = ButtonShape, contentPadding = PaddingValues(horizontal = linkInset, vertical = 8.dp)
     ) {
         Text(label, fontSize = 15.sp, textAlign = TextAlign.Center)
     }
@@ -170,11 +223,18 @@ internal data class WindowMetrics(val width: Int, val height: Int, val fontScale
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Box(Modifier.size(34.dp, 32.dp).semantics { if (emblemOnly) contentDescription = name }) {
+            val face = Blue
+            val rim = Paper
+            Canvas(Modifier.size(34.dp, 32.dp).semantics { if (emblemOnly) contentDescription = name }) {
+                // Draw the paper first. No blue pixels sit under its antialiased outer edge.
                 listOf(-23f, -5f, 14f).forEachIndexed { i, turn ->
-                    Box(Modifier.align(Alignment.Center).offset(x = (i * 7 - 7).dp)
-                        .rotate(turn).size(19.dp, 26.dp)
-                        .background(Blue, RoundedCornerShape(3.dp)).border(1.dp, Paper, RoundedCornerShape(3.dp)))
+                    val pivot = center + Offset((i * 7 - 7).dp.toPx(), 0f)
+                    rotate(turn, pivot) {
+                        val corner = pivot - Offset(9.5.dp.toPx(), 13.dp.toPx())
+                        drawRoundRect(rim, corner, Size(19.dp.toPx(), 26.dp.toPx()), CornerRadius(3.dp.toPx()))
+                        drawRoundRect(face, corner + Offset(1.dp.toPx(), 1.dp.toPx()),
+                            Size(17.dp.toPx(), 24.dp.toPx()), CornerRadius(2.dp.toPx()))
+                    }
                 }
             }
             if (!emblemOnly) {

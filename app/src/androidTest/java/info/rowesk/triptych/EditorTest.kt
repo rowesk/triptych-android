@@ -82,24 +82,118 @@ class EditorTest {
         }
     }
 
-    @Test fun previewNavigationRequiresConfirmationAndCanUndoASwap() {
+    private fun waitForEnabled(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        ui.waitUntil(10000) { ui.onAllNodes(matcher and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        return ui.onNode(matcher and isEnabled())
+    }
+
+    @Test fun browsingDoesNotCommitAndReplacingTransfersThePinUntilUndo() {
         val first = Moment(listOf(Frame(sample(0), "First"), Frame(sample(1), "Second")))
         val last = Moment(listOf(Frame(sample(2), "Third")))
+        val alternative = hasContentDescription("Alternative 1 of 1,", substring = true)
         ui.runOnIdle {
             trip.album = Album(listOf(first, last))
+            trip.editor.pins = setOf(first.pick.photo.uri)
             trip.open(0)
         }
-        ui.onNodeWithContentDescription("Preview option 2").performClick()
-        ui.runOnIdle { trip.back() }
-        ui.onNodeWithText("Keep comparing").performClick()
+        waitForEnabled(alternative).performClick()
+        ui.onNodeWithText("Hold for current").performScrollTo().performClick()
+        ui.onNodeWithText("Done").assertIsEnabled()
+        ui.onNode(alternative).assertIsNotSelected()
+        ui.onNodeWithText("First").assertExists()
+        ui.onNodeWithText("Show alternative").performClick()
+        ui.onNode(alternative).assertIsSelected()
+        ui.onNodeWithText("Second").assertExists()
+        ui.onNodeWithText("Next").performScrollTo().performClick()
+        ui.onNodeWithText("Album photo 2 of 2").assertExists()
+        ui.onAllNodesWithText("Next").assertCountEquals(0)
+        ui.onNodeWithText("Previous").performScrollTo().performClick()
+        waitForEnabled(alternative).performClick()
         ui.runOnIdle {
-            assertEquals(Step.PHOTO, trip.page)
-            assertEquals(1, trip.choice)
-            assertEquals(0, trip.album.moments.first().choice)
+            trip.back()
+            assertEquals(Step.RESULTS, trip.page)
+            assertEquals(first, trip.album.moments.first())
+            trip.open(0)
+        }
+        waitForEnabled(alternative).performClick()
+        ui.runOnIdle {
             trip.choose()
+            assertEquals(Step.PHOTO, trip.page)
+            assertEquals(first, trip.album.moments.first())
+        }
+        waitForEnabled(hasText("Replace and pin this one")).performClick()
+        ui.runOnIdle {
+            assertEquals(Step.RESULTS, trip.page)
+            assertEquals(first.frames[1].photo, trip.album.moments.first().pick.photo)
+            assertEquals("You chose this photo.", trip.album.moments.first().pick.reason)
+            assertEquals(setOf(first.frames[1].photo.uri), trip.editor.pins)
         }
         ui.onNodeWithText("Undo").performClick()
-        ui.runOnIdle { assertEquals(first, trip.album.moments.first()) }
+        ui.runOnIdle {
+            assertEquals(first, trip.album.moments.first())
+            assertEquals(setOf(first.pick.photo.uri), trip.editor.pins)
+        }
+    }
+
+    @Test fun manualOrderAndExplicitEmptySelectionSurviveBack() {
+        val photos = List(3) { sample(it) }
+        val previews = photos.map { Preview(it, context.contentResolver.jpeg(it, 512, 82)) }
+        ui.runOnIdle {
+            trip.previews = previews
+            trip.imports.eligible = photos
+            trip.excluded = setOf(photos[1].uri)
+            trip.go(Step.APPROVE)
+            trip.startManual()
+        }
+        val first = hasContentDescription("Local photo 1 of 3,", substring = true)
+        val before = waitForEnabled(first).fetchSemanticsNode().boundsInRoot.top
+        ui.onNodeWithText("Clear selection").performClick()
+        ui.onNodeWithText("Clear selection").assertIsNotEnabled()
+        assertEquals(before, ui.onNode(first).fetchSemanticsNode().boundsInRoot.top, 1f)
+        ui.runOnIdle {
+            trip.back()
+            trip.startManual()
+            assertTrue(trip.editor.manualChoices.isEmpty())
+        }
+        waitForEnabled(hasContentDescription("Local photo 3 of 3,", substring = true)).performClick()
+        waitForEnabled(first).performClick()
+        ui.onNodeWithText("Left out earlier · 1").performClick()
+        waitForEnabled(hasContentDescription("Local photo 1 of 1,", substring = true)).performClick()
+        ui.runOnIdle {
+            trip.back()
+            trip.startManual()
+            assertEquals(listOf(photos[2], photos[0], photos[1]), trip.editor.manualChoices)
+        }
+    }
+
+    @Test fun libraryReplacementAndUndoKeepTheSlotAndPin() {
+        val photos = List(3) { sample(it) }
+        val before = manualAlbum(photos.take(2))
+        ui.runOnIdle {
+            trip.album = before
+            trip.editor.pins = setOf(photos[1].uri)
+            trip.editor.pool = photos
+            trip.editor.leftOut = setOf(photos[2].uri)
+            trip.open(1)
+        }
+        ui.onNodeWithText("Choose another photo").performScrollTo().performClick()
+        val candidate = hasContentDescription("Local photo 1 of 1,", substring = true)
+        waitForEnabled(candidate).performClick()
+        ui.onNodeWithText("Album photo 2 of 2").assertExists()
+        ui.onNodeWithText("You left this photo out of the review.").assertExists()
+        ui.runOnIdle { trip.back() }
+        waitForEnabled(candidate).performClick()
+        waitForEnabled(hasText("Replace and pin this one")).performClick()
+        ui.waitUntil(10000) { trip.progress.isEmpty() }
+        ui.runOnIdle {
+            assertEquals(trip.error, Step.RESULTS, trip.page)
+            assertEquals(setOf(photos[2].uri), trip.editor.pins)
+            assertEquals(photos[2], trip.album.moments[1].pick.photo)
+            trip.undoEdit()
+            assertEquals(before, trip.album)
+            assertEquals(setOf(photos[1].uri), trip.editor.pins)
+            assertEquals(1, trip.editor.active)
+        }
     }
 
     @Test fun draggingChangesTheStoryAndUndoRestoresIt() {
@@ -108,14 +202,17 @@ class EditorTest {
             trip.album = manualAlbum(photos)
             trip.go(Step.RESULTS)
         }
-        val first = ui.onNodeWithContentDescription("Open photo 1")
-        val second = ui.onNodeWithContentDescription("Open photo 2")
+        val first = waitForEnabled(hasContentDescription("Open photo 1"))
+        val second = waitForEnabled(hasContentDescription("Open photo 2"))
         val distance = second.fetchSemanticsNode().boundsInRoot.center - first.fetchSemanticsNode().boundsInRoot.center
+        // Deliver the press before a vertical move can compete with grid scrolling.
+        // Advancing only the event timestamp inside one batch does not run the
+        // long-press timeout on Compose's main clock.
+        first.performTouchInput { down(center) }
+        ui.mainClock.advanceTimeBy(800)
         first.performTouchInput {
-            down(center)
             advanceEventTime(800)
-            moveTo(center + distance * .25f)
-            moveTo(center + distance)
+            repeat(8) { step -> moveTo(center + distance * ((step + 1) / 8f), 32) }
             up()
         }
         ui.runOnIdle { assertEquals(photos.last(), trip.album.moments.first().pick.photo) }

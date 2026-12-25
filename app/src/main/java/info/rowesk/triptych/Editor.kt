@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal data class PreviousEdit(val album: Album, val pins: Set<String>, val slot: Int,
-    val direction: Direction, val removed: Set<String>)
+    val direction: Direction, val removed: Set<String>, val cover: String?, val focus: Float?)
 
 internal class EditorState {
     var refinement by mutableStateOf<Refinement?>(null)
@@ -22,9 +22,28 @@ internal class EditorState {
     var undo by mutableStateOf<PreviousEdit?>(null)
     var change by mutableStateOf("")
     var active by mutableIntStateOf(-1)
+    var revealActive by mutableStateOf(false)
     var scrollIndex = 0
     var scrollOffset = 0
-    var navigatingTo by mutableStateOf<Int?>(null)
+    var leftOut = emptySet<String>()
+    var pickerIndex = 0
+    var pickerOffset = 0
+    var pickerFocus: String? = null
+    var manualSource: ManualSource? = null
+
+    fun clearManual() {
+        manual = false
+        manualChoices = emptyList()
+        manualSource = null
+    }
+
+    fun closePicker() {
+        browsing = false
+        candidate = null
+        pickerIndex = 0
+        pickerOffset = 0
+        pickerFocus = null
+    }
 
     fun reset() {
         refinement?.close()
@@ -33,32 +52,43 @@ internal class EditorState {
         pins = emptySet()
         digests = emptyMap()
         pool = emptyList()
-        manual = false
-        manualChoices = emptyList()
-        browsing = false
-        candidate = null
+        clearManual()
+        closePicker()
+        leftOut = emptySet()
         undo = null
         change = ""
         active = -1
+        revealActive = false
         scrollIndex = 0
         scrollOffset = 0
-        navigatingTo = null
     }
 }
 
 internal fun Trip.beginEditSession() {
     editor.reset()
     editor.pool = imports.eligible
+    editor.leftOut = excluded
     editor.digests = imports.digests
     editor.pins = album.moments.map { it.pick.photo.uri }.toSet().intersect(imports.pins)
 }
 
+internal data class ManualSource(
+    val eligible: List<Photo>, val previews: List<Photo>, val versions: Map<String, String>,
+    val excluded: Set<String>, val pins: Set<String>
+)
+
 internal fun Trip.startManual() {
     if (page != Step.APPROVE) return
+    val source = ManualSource(imports.eligible, previews.map { it.photo }, imports.digests, excluded, imports.pins)
+    editor.manual = true
+    if (source == editor.manualSource) {
+        error = ""
+        return
+    }
+    editor.manualSource = source
     val approved = selected.map { it.photo }
     val initial = if (approved.size <= imports.target) approved else approved.filter { it.uri in imports.pins }
     editor.manualChoices = initial.takeIf { it.size <= MAX_PICKS }.orEmpty()
-    editor.manual = true
     error = if (initial.size > MAX_PICKS) "More than $MAX_PICKS photos are pinned. Choose up to $MAX_PICKS." else ""
 }
 
@@ -80,14 +110,14 @@ internal fun Trip.finishManual() {
 internal fun Trip.editorBack(): Boolean {
     when {
         page == Step.RESULTS && editor.refinement?.editing == true -> cancelRefine()
-        page == Step.APPROVE && editor.manual -> {
-            editor.manual = false
-            editor.manualChoices = emptyList()
-        }
+        page == Step.APPROVE && editor.manual -> editor.manual = false
         (page == Step.RESULTS || page == Step.PHOTO) && editor.browsing -> {
-            if (editor.candidate != null) editor.candidate = null else editor.browsing = false
+            if (editor.candidate != null) editor.candidate = null else editor.closePicker()
         }
-        page == Step.PHOTO && choice != album.moments.getOrNull(slot)?.choice -> editor.navigatingTo = -1
+        page == Step.PHOTO -> {
+            choice = album.moments[slot].choice
+            go(Step.RESULTS)
+        }
         else -> return false
     }
     error = ""
@@ -99,40 +129,33 @@ fun Trip.open(i: Int) {
     slot = i
     choice = album.moments[i].choice
     editor.active = i
-    editor.navigatingTo = null
+    editor.revealActive = true
     go(Step.PHOTO)
-}
-
-internal fun Trip.navigatePhoto(target: Int) {
-    if (choice != album.moments[slot].choice) editor.navigatingTo = target
-    else open(target)
-}
-
-internal fun Trip.discardPreview() {
-    val target = editor.navigatingTo ?: return
-    editor.navigatingTo = null
-    choice = album.moments[slot].choice
-    if (target == -1) go(Step.RESULTS) else open(target)
 }
 
 // Update the grid and undo history only if the draft write succeeded.
 internal fun Trip.edit(next: Album, focus: Int, message: String, pins: Set<String> = editor.pins,
                       before: Int = focus, undoing: Boolean = false,
                       direction: Direction = editor.refinement?.applied ?: Direction(),
-                      removed: Set<String> = editor.removed): Boolean {
+                      removed: Set<String> = editor.removed,
+                      cover: String? = coverUri, crop: Float? = coverFocus): Boolean {
     if (folder.isNotEmpty() || copies.isNotEmpty()) {
         error = "Open the saved album and choose Edit as new first."
         return false
     }
-    val previous = PreviousEdit(album, editor.pins, before, editor.refinement?.applied ?: Direction(), editor.removed)
+    val previous = PreviousEdit(album, editor.pins, before, editor.refinement?.applied ?: Direction(), editor.removed, coverUri, coverFocus)
     val position = next.order.indexOf(focus)
     val oldPosition = album.order.indexOf(focus)
     album = next
+    coverUri = cover?.takeIf { it in next.pickIds() }
+    coverFocus = crop.takeIf { coverUri != null }
     editor.pins = pins
     editor.refinement?.applied = direction
     editor.removed = removed - next.pickIds()
     if (!remember()) {
         album = previous.album
+        coverUri = previous.cover
+        coverFocus = previous.focus
         editor.pins = previous.pins
         editor.refinement?.applied = previous.direction
         editor.removed = previous.removed
@@ -145,27 +168,27 @@ internal fun Trip.edit(next: Album, focus: Int, message: String, pins: Set<Strin
         "$message Now photo ${position + 1} in date order."
     } else message
     editor.active = focus
-    editor.browsing = false
-    editor.candidate = null
-    editor.navigatingTo = null
+    editor.revealActive = true
+    editor.closePicker()
     go(Step.RESULTS)
     return true
 }
 
-fun Trip.choose() {
+fun Trip.choose(transferPin: Boolean = false) {
     val current = album.moments.getOrNull(slot) ?: return
-    if (choice !in current.frames.indices) return
+    val frame = current.frames.getOrNull(choice) ?: return
     if (choice == current.choice) {
         go(Step.RESULTS)
-    } else if (current.pick.photo.uri !in editor.pins) {
-        val next = album.swap(slot, choice)
-        edit(if (next.moments.none { it.pick.photo.time > 0 }) next.copy(byDate = false) else next,
-            slot, "Photo replaced.")
+        return
     }
+    val pins = editor.pins.afterReplacement(current.pick.photo, frame.photo, transferPin) ?: return
+    val next = album.swap(slot, choice).markChosen(slot)
+    edit(if (next.moments.none { it.pick.photo.knownDate }) next.copy(byDate = false) else next,
+        slot, if (transferPin) "Replaced and pinned." else "Photo replaced.", pins)
 }
 
 fun Trip.sort(date: Boolean) {
-    if (date != album.byDate && album.moments.size > 1 && album.moments.any { it.pick.photo.time > 0 })
+    if (date != album.byDate && album.moments.size > 1 && album.moments.any { it.pick.photo.knownDate })
         edit(album.copy(byDate = date), editor.active, if (date) "Sorted by date." else "Story order restored.")
 }
 
@@ -173,7 +196,7 @@ internal fun Trip.togglePin() {
     val uri = album.moments[slot].pick.photo.uri
     val pins = editor.pins
     if (uri in pins) edit(album, slot, "Photo unpinned.", pins - uri)
-    else edit(album, slot, "Pinned. Unpin to replace or remove.", pins + uri)
+    else edit(album, slot, "Photo pinned.", pins + uri)
 }
 
 internal fun Trip.remove() {
@@ -187,20 +210,21 @@ internal fun Trip.remove() {
 
 internal fun Trip.move(from: Int, to: Int) {
     if (album.byDate || from == to || from !in album.moments.indices || to !in album.moments.indices) return
-    edit(album.movePick(from, to), to, "Moved photo ${from + 1} to ${to + 1}.", before = from)
+    edit(album.movePick(from, to), to, "Moved to ${to + 1} of ${album.moments.size}.", before = from)
 }
 
 internal fun Trip.undoEdit() {
     val last = editor.undo ?: return
     edit(last.album, last.slot, "Change undone.", last.pins, undoing = true,
-        direction = last.direction, removed = last.removed)
+        direction = last.direction, removed = last.removed, cover = last.cover, crop = last.focus)
 }
 
-internal fun Trip.useCandidate() {
+internal fun Trip.useCandidate(transferPin: Boolean = false) {
     val photo = editor.candidate ?: return
     val target = if (page == Step.PHOTO) slot else null
     if (!editor.browsing || (target == null && album.moments.size >= MAX_PICKS)) return
-    if (target != null && album.moments[target].pick.photo.uri in editor.pins) return
+    val pins = if (target == null) editor.pins else
+        editor.pins.afterReplacement(album.moments[target].pick.photo, photo, transferPin) ?: return
     work("Checking photo") {
         val digest = withContext(Dispatchers.IO) {
             runCatching { resolver.measure(photo).digest }.getOrNull()
@@ -218,15 +242,19 @@ internal fun Trip.useCandidate() {
         }
         val digests = previous + recovered + (photo.uri to digest)
         if (album.containsPick(photo, digests)) throw ReviewError("This photo is already in your selection.")
-        val result = album.useLocal(photo, target, editor.pins, digests)
+        val focus = target ?: album.moments.size
+        val result = album.useLocal(photo, target, pins, digests).markChosen(focus)
         withContext(Dispatchers.IO) {
             runCatching {
                 resolver.takePersistableUriPermission(photo.uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
         editor.digests = digests
-        val focus = target ?: result.moments.lastIndex
-        val message = if (target != null) "Photo replaced." else "Added photo ${result.order.indexOf(focus) + 1}."
-        if (!edit(result, focus, message, before = target ?: editor.active)) editor.digests = previous
+        val message = when {
+            target == null -> "Added photo ${result.order.indexOf(focus) + 1}."
+            transferPin -> "Replaced and pinned."
+            else -> "Photo replaced."
+        }
+        if (!edit(result, focus, message, pins, before = target ?: editor.active)) editor.digests = previous
     }
 }

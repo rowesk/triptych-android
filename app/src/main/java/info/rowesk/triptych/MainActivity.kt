@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
     val working = t.progress.isNotEmpty()
     BackHandler(page != Step.WELCOME || working) { t.back() }
     ScanWarning(t)
+    if (t.viewingAlbum) AlbumPreview(t)
+    val savedScroll = key(t.saving.id) { rememberScrollState() }
     val wide = page == Step.RESULTS || page == Step.PHOTO || page == Step.APPROVE
     Column(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -55,7 +57,11 @@ class MainActivity : ComponentActivity() {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Link(stringResource(if (home) R.string.find_home else R.string.find_back)) { t.back() }
-                    if (LocalDensity.current.fontScale < 1.4f) Wordmark()
+                    if (home && page == Step.RESULTS && useNavigationForUndo() && t.editor.change.isNotEmpty()) {
+                        Box(Modifier.weight(1f).padding(start = 12.dp)) {
+                            EditFeedback(t, true) { t.editor.revealActive = true }
+                        }
+                    } else if (LocalDensity.current.fontScale < 1.4f) Wordmark()
                 }
             }
             if (t.error.isNotEmpty()) {
@@ -76,7 +82,7 @@ class MainActivity : ComponentActivity() {
                     page == Step.PHOTO -> Compare(t)
                     page == Step.WELCOME -> Home(t, library)
                     page == Step.PLACE -> Places(t, library)
-                    else -> Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    else -> Column(Modifier.fillMaxWidth().verticalScroll(if (page == Step.SAVED) savedScroll else rememberScrollState())
                         .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 32.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         when (page) {
@@ -95,31 +101,60 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+internal data class ProgressStage(val action: String, val current: Int, val total: Int)
+
 @Composable private fun Busy(t: Trip) {
     val reviewing = t.reviewState.running
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-        if (reviewing) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            t.selected.take(3).forEach {
-                Picture(it.photo, Modifier.weight(1f).aspectRatio(.84f).clip(Soft))
+    val stage = t.stage
+    val scanning = t.page == Step.DATES || t.page == Step.PLACE || t.page == Step.SOURCE
+    val stopping = (reviewing && t.reviewState.stopping) || (t.saving.running && t.saving.stopping)
+    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp)) {
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+            if (reviewing) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                t.selected.take(3).forEach {
+                    Picture(it.photo, Modifier.weight(1f).aspectRatio(.84f).clip(Soft))
+                }
+            }
+            if (scanning && t.page != Step.SOURCE && !t.fromPicker) Label(dateRange(t.from, t.through))
+            Title(when {
+                reviewing -> "Reviewing photos"
+                t.saving.running -> "Saving your album"
+                scanning || t.page == Step.APPROVE -> "Finding highlights"
+                else -> "Your album"
+            }, size = 34)
+            val action = when (stage?.action) {
+                "Checking" -> "Checking photos"
+                "Preparing previews" -> "Preparing shortlist previews"
+                else -> stage?.action ?: t.progress
+            }
+            Text(action, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                fontFamily = Body, fontSize = 18.sp, lineHeight = 24.sp)
+            if (stage != null && stage.total > 0) {
+                LinearProgressIndicator(progress = { stage.current.toFloat() / stage.total },
+                    modifier = Modifier.fillMaxWidth(), color = Blue, trackColor = Stone, drawStopIndicator = {})
+                Text("${stage.current} of ${stage.total}", fontFamily = Body, fontWeight = Bold)
+            } else if (!reducedMotion()) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue, trackColor = Stone)
+            }
+            when {
+                reviewing && stopping -> BodyCopy(stringResource(R.string.find_stopping_review))
+                stopping -> BodyCopy(stringResource(R.string.find_stopping_save))
+                reviewing -> BodyCopy(stringResource(R.string.find_reviewing, t.provider.title))
+                scanning && t.canCancel -> {
+                    if (stage?.action == "Preparing previews" || (stage?.total ?: 0) > MAX_PHOTOS)
+                        BodyCopy("Triptych prepares up to $MAX_PHOTOS previews for you to review. It keeps the other photos available for editing.")
+                    BodyCopy("Cancelling leaves your previous album and original photos untouched.", true)
+                }
+                !t.canCancel -> BodyCopy(stringResource(R.string.find_working))
             }
         }
-        CircularProgressIndicator(color = Blue)
-        Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-            Title(t.progress, "", 34)
-        }
-        when {
-            t.reviewState.stopping && reviewing -> BodyCopy(stringResource(R.string.find_stopping_review))
-            t.saving.stopping && t.saving.running -> BodyCopy(stringResource(R.string.find_stopping_save))
-            else -> {
-                if (reviewing) BodyCopy(stringResource(R.string.find_reviewing, t.provider.title))
-                else if (!t.canCancel) BodyCopy(stringResource(R.string.find_working))
-                if (t.canCancel) Link(stringResource(when {
-                    reviewing -> R.string.find_stop_batch
-                    t.saving.running -> R.string.find_stop_save
-                    else -> android.R.string.cancel
-                })) { t.back() }
-            }
+        if (t.canCancel && !stopping) Box(Modifier.padding(vertical = 12.dp)) {
+            Action(stringResource(when {
+                reviewing -> R.string.find_stop_batch
+                t.saving.running -> R.string.find_stop_save
+                else -> android.R.string.cancel
+            }), secondary = true) { t.back() }
         }
     }
 }

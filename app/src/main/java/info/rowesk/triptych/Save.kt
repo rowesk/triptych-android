@@ -1,5 +1,6 @@
 package info.rowesk.triptych
 
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.*
@@ -16,13 +17,33 @@ import java.time.format.FormatStyle
 import java.util.UUID
 
 internal fun Album.suggestedName(): String {
-    val first = moments.map { it.pick.photo.time }.filter { it > 0 }.minOrNull()?.localDate() ?: LocalDate.now()
+    val first = moments.mapNotNull { it.pick.photo.takeIf { p -> p.knownDate }?.time }.minOrNull()?.localDate() ?: LocalDate.now()
     val date = first.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
     val suggested = "Trip $date"
     return if (albumProblem(suggested) == null) suggested else "Trip $first"
 }
 
+// Size metadata can be missing even for a readable image. Stop as soon as a
+// single original opens. A partial grant should still allow the accessible copies.
+internal fun ContentResolver.canReadAny(photos: List<Photo>): Boolean = photos.any { photo ->
+    try {
+        openInputStream(photo.uri.toUri())?.use { it.read() >= 0 } == true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+}
+
 internal class SaveState {
+    // Screen state survives the verification pass after returning from another app.
+    var previewedFolder by mutableStateOf("")
+    var detailsOpen by mutableStateOf(false)
+    var filesOpen by mutableStateOf(false)
+    var returnFile: Int? = null
+    var repairOpen by mutableStateOf<Int?>(null)
+    var showIndividual by mutableStateOf(false)
+    var mismatch by mutableStateOf<Int?>(null)
     var id by mutableStateOf("")
     val started get() = id.isNotEmpty()
     var running by mutableStateOf(false)
@@ -37,6 +58,13 @@ internal class SaveState {
     fun stop() { if (running) stopping = true }
 
     fun reset() {
+        previewedFolder = ""
+        detailsOpen = false
+        filesOpen = false
+        returnFile = null
+        repairOpen = null
+        showIndividual = false
+        mismatch = null
         id = ""
         running = false
         stopping = false
@@ -119,7 +147,7 @@ internal class SaveState {
 internal val Trip.readyToShare: Boolean
     get() = !saving.checking && saved > 0 && album.order.indices.all { it in copies || it in saving.omitted }
 
-private fun Trip.pickAt(position: Int) = album.moments[album.order[position]].pick.photo
+internal fun Trip.pickAt(position: Int) = album.moments[album.order[position]].pick.photo
 
 internal fun Trip.expectedFingerprint(position: Int): String? {
     val uri = pickAt(position).uri
@@ -203,6 +231,8 @@ internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null
     }
     if (targets.isEmpty()) return
     work("Checking your album") {
+        saving.mismatch = null
+        saving.repairOpen = null
         saving.running = true
         saving.stopping = false
         try {
@@ -225,12 +255,12 @@ internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null
             val space = withContext(Dispatchers.IO) { app.estimateSpace(newFiles) }
             val failures = mutableMapOf<Int, String>()
             var stopped = false
-            for (position in missing) {
+            for ((attempt, position) in missing.withIndex()) {
                 if (saving.stopping) {
                     stopped = true
                     break
                 }
-                progress = "Saving photo ${position + 1} of ${album.moments.size}"
+                updateProgress("Saving photo", position + 1, album.moments.size)
                 try {
                     if (space.insufficient && position !in saving.staged) throw ReviewError(NO_SPACE)
                     saveOne(position)
@@ -263,6 +293,8 @@ internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null
 
 internal fun Trip.leaveOut(position: Int) {
     if (position in copies || position !in album.order.indices || saving.checking) return
+    saving.repairOpen = null
+    saving.mismatch = null
     val before = saving.omitted
     saving.omitted = if (position in before) before - position else before + position
     if (!remember()) {
@@ -292,12 +324,17 @@ internal fun Trip.editAsNew(rename: Boolean = false) {
 }
 
 internal fun Trip.relink(position: Int, uri: Uri, exportId: String) {
-    if (saving.id != exportId || page != Step.SAVED || position in copies || position !in album.order.indices) return
+    val naming = page == Step.NAME && !saving.started
+    if (saving.id != exportId || (!naming && page != Step.SAVED) ||
+        position in copies || position !in album.order.indices || position in saving.omitted) return
     work("Checking photo ${position + 1}") {
         val expected = expectedFingerprint(position)
         val picked = withContext(Dispatchers.IO) { resolver.measure(resolver.picked(uri)) }
         if (expected == null || expected != picked.digest) {
-            throw ReviewError("This file doesn't match the selection. Edit your picks to choose a replacement.")
+            saving.mismatch = position
+            saving.repairOpen = position
+            saving.showIndividual = true
+            return@work
         }
         withContext(Dispatchers.IO) {
             runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -307,14 +344,17 @@ internal fun Trip.relink(position: Int, uri: Uri, exportId: String) {
         val previous = album
         val old = album.moments[index]
         val oldUri = old.pick.photo.uri
+        val previousCover = coverUri
         val previousPins = editor.pins
         val previousDigests = editor.digests
         val frames = old.frames.toMutableList()
         frames[old.choice] = old.pick.copy(photo = old.pick.photo.copy(uri = uri.toString()))
         album = album.copy(moments = album.moments.toMutableList().apply { set(index, old.copy(frames = frames)) })
         editor.digests = editor.digests + (uri.toString() to picked.digest)
+        if (previousCover == oldUri) coverUri = uri.toString()
         if (oldUri in previousPins) editor.pins = previousPins - oldUri + uri.toString()
         if (!remember()) {
+            coverUri = previousCover
             editor.pins = previousPins
             editor.digests = previousDigests
             album = previous
@@ -322,6 +362,8 @@ internal fun Trip.relink(position: Int, uri: Uri, exportId: String) {
         }
         editor.undo = null
         editor.change = ""
-        saving.problems = saving.problems + (position to "Found the original. Restore a copy when you're ready.")
+        saving.mismatch = null
+        saving.repairOpen = null
+        if (!naming) saving.problems = saving.problems + (position to "Found the original. Restore a copy when you're ready.")
     }
 }

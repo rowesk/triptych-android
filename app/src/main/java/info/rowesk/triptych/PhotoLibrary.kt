@@ -26,6 +26,9 @@ internal class PhotoLibrary(
     val revision: Int,
     val blocked: Boolean,
     val locationBlocked: Boolean,
+    val denied: Boolean,
+    val locationDenied: Boolean,
+    val locationAllowed: Boolean,
     val canSuggest: Boolean,
     val pick: () -> Unit,
     val access: () -> Unit,
@@ -60,7 +63,15 @@ internal fun pickerLimit(): Int? = when {
     }
     var changes by remember { mutableIntStateOf(0) }
     val scope = remember(resume, changes) { photoScope() }
-    val canSuggest = rememberSaveable { scope != PhotoScope.NONE }
+    val canSuggest = scope != PhotoScope.NONE
+    var pendingPlaces by rememberSaveable { mutableStateOf(false) }
+    val locationAllowed = remember(resume, changes) { granted(ACCESS_MEDIA_LOCATION) }
+    LaunchedEffect(resume, t.page, t.usePlace) {
+        if (pendingPlaces) {
+            pendingPlaces = false
+            if (t.usePlace && t.page == Step.DATES && locationAllowed && scope != PhotoScope.NONE) t.find()
+        }
+    }
     fun blocked(permission: String) = prefs.getBoolean(permission, false) &&
         !granted(permission) && !shouldShowRequestPermissionRationale(permission)
     val settings = {
@@ -77,35 +88,40 @@ internal fun pickerLimit(): Int? = when {
         prefs.edit { putBoolean(photos.first(), current == PhotoScope.NONE) }
         changes++
         if (current != PhotoScope.NONE && t.page == Step.SOURCE) t.go(Step.DATES)
-        else if (current == PhotoScope.NONE) t.error = getString(R.string.find_denied)
     }
-    val location = rememberLauncherForActivityResult(RequestPermission()) { allowed ->
+    val location = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        val allowed = granted(ACCESS_MEDIA_LOCATION)
         prefs.edit { putBoolean(ACCESS_MEDIA_LOCATION, !allowed) }
         changes++
-        if (allowed && photoScope() != PhotoScope.NONE && t.page == Step.DATES) t.find()
-        else t.error = getString(R.string.find_tags_denied)
+        if (allowed && t.usePlace && photoScope() != PhotoScope.NONE && t.page == Step.DATES) t.find()
     }
-    val denied = scope == PhotoScope.NONE && blocked(photos.first())
-    val locationDenied = blocked(ACCESS_MEDIA_LOCATION)
+    val denied = scope == PhotoScope.NONE && prefs.contains(photos.first())
+    val blockedPhotos = remember(resume, changes) { denied && blocked(photos.first()) }
+    val locationDenied = remember(resume, changes) { blocked(ACCESS_MEDIA_LOCATION) }
     return PhotoLibrary(
-        scope, resume + changes, denied, locationDenied, canSuggest,
+        scope, resume + changes, blockedPhotos, locationDenied, denied,
+        !locationAllowed && prefs.getBoolean(ACCESS_MEDIA_LOCATION, false), locationAllowed, canSuggest,
         pick = {
             runCatching { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }
                 .onFailure { t.error = getString(R.string.find_picker_error) }
         },
         access = {
             when {
-                denied -> settings()
+                blockedPhotos -> settings()
                 scope == PhotoScope.FULL -> t.go(Step.DATES)
                 else -> request.launch(photos)
             }
         },
         search = {
             when {
-                photoScope() == PhotoScope.NONE -> t.error = getString(R.string.find_denied)
+                photoScope() == PhotoScope.NONE -> changes++
                 !t.usePlace || granted(ACCESS_MEDIA_LOCATION) -> t.find()
-                locationDenied -> settings()
-                else -> location.launch(ACCESS_MEDIA_LOCATION)
+                locationDenied -> {
+                    pendingPlaces = true
+                    settings()
+                }
+                else -> location.launch(if (Build.VERSION.SDK_INT >= 34 && scope == PhotoScope.SELECTED)
+                    photos + ACCESS_MEDIA_LOCATION else arrayOf(ACCESS_MEDIA_LOCATION))
             }
         },
         settings = settings
@@ -130,19 +146,29 @@ internal fun pickerLimit(): Int? = when {
 @Composable internal fun Source(t: Trip, library: PhotoLibrary) {
     Label(stringResource(R.string.find_source))
     Title(stringResource(R.string.find_your), stringResource(R.string.find_trip), 40)
-    BodyCopy(stringResource(R.string.find_search_detail))
-    val granted = library.scope != PhotoScope.NONE
-    Action(stringResource(if (library.blocked) R.string.find_settings else R.string.find_search)) {
-        if (granted) t.go(Step.DATES) else library.access()
-    }
-    if (library.scope == PhotoScope.SELECTED) AccessNotice(library)
-    if (library.blocked) BodyCopy(stringResource(R.string.find_denied), true)
-    val limit = remember { pickerLimit() }
-    BodyCopy(if (limit == null) stringResource(R.string.find_picker_generic)
-        else stringResource(R.string.find_picker_detail, photoCount(limit)))
     val count = t.imports.sources.size
-    Action(stringResource(if (count > 0) R.string.find_add else R.string.find_choose),
-        secondary = true, onClick = library.pick)
+    val limit = remember { pickerLimit() }
+    @Composable fun Direct() {
+        Action(stringResource(if (count > 0) R.string.find_add else R.string.find_choose),
+            secondary = !library.denied, onClick = library.pick)
+        BodyCopy(if (limit == null) stringResource(R.string.find_picker_generic)
+            else stringResource(R.string.find_picker_detail, photoCount(limit)), true)
+    }
+    if (library.denied) Direct()
+    Action(stringResource(when {
+        library.blocked -> R.string.find_settings
+        library.denied -> R.string.find_grant
+        else -> R.string.find_search
+    }), secondary = library.denied) {
+        if (library.scope != PhotoScope.NONE) t.go(Step.DATES) else library.access()
+    }
+    when {
+        library.scope == PhotoScope.SELECTED -> AccessNotice(library)
+        library.denied -> BodyCopy(stringResource(R.string.find_denied), true)
+        library.scope == PhotoScope.FULL -> BodyCopy(stringResource(R.string.find_full), true)
+        else -> BodyCopy(stringResource(R.string.find_search_detail), true)
+    }
+    if (!library.denied) Direct()
     if (count > 0 && t.previews.isNotEmpty()) {
         Link(stringResource(R.string.find_resume, photoCount(count))) { t.go(Step.APPROVE) }
     }

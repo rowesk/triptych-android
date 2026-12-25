@@ -14,6 +14,7 @@ internal class Refinement(
     // change enters preview mode, which Back can discard without a draft write.
     var editing by mutableStateOf(false)
     var open by mutableStateOf(false)
+    var requestedTool by mutableStateOf<AlbumTool?>(null)
     var preview by mutableStateOf(Album(emptyList()))
     var direction by mutableStateOf(applied)
     var target by mutableIntStateOf(1)
@@ -22,6 +23,10 @@ internal class Refinement(
     var busy by mutableStateOf(false)
     var message by mutableStateOf("")
     var dirty by mutableStateOf(false)
+    var preferenceOnly by mutableStateOf(false)
+    var focusUri by mutableStateOf<String?>(null)
+    var lockedFirst by mutableStateOf<String?>(null)
+    var lockedLast by mutableStateOf<String?>(null)
     var pool = emptyList<Candidate>()
     val minimum get() = pins.size.coerceAtLeast(1)
     val maximum get() = pool.size.coerceIn(minimum, MAX_PICKS)
@@ -33,8 +38,13 @@ internal class Refinement(
         job?.cancel()
         job = null
         open = false
+        requestedTool = null
         editing = false
         dirty = false
+        preferenceOnly = false
+        focusUri = null
+        lockedFirst = null
+        lockedLast = null
         busy = false
         gems = emptyList()
         pool = emptyList()
@@ -76,7 +86,7 @@ internal suspend fun resizeAlbum(
             Moment(listOf(original) + alternatives)
         }
     }
-    return Album(moments, base.byDate && moments.size > 1 && moments.any { it.pick.photo.time > 0 },
+    return Album(moments, base.byDate && moments.size > 1 && moments.any { it.pick.photo.knownDate },
         target.takeIf { moments.size < it })
 }
 
@@ -86,8 +96,12 @@ internal fun Trip.openRefine() {
     val known = state.features.keys
     if (known.isEmpty() || !known.containsAll(album.pickIds())) {
         work("Opening the original selection", true) {
-            reloadAnalysis(state)
-            startRefine(state)
+            try {
+                reloadAnalysis(state)
+                startRefine(state)
+            } finally {
+                if (!state.open) state.requestedTool = null
+            }
         }
     } else startRefine(state)
 }
@@ -97,6 +111,7 @@ private fun Trip.startRefine(state: Refinement) {
     state.pool = state.candidates.filter { it.photo.uri !in editor.removed || it.photo.uri in current }
         .sortedByDescending { it.photo.uri in current }.distinctBy { it.digest }
     if (!state.pool.mapTo(hashSetOf()) { it.photo.uri }.containsAll(current)) {
+        state.requestedTool = null
         error = "A pick is no longer accessible. Restore access or replace it before refining."
         return
     }
@@ -106,6 +121,10 @@ private fun Trip.startRefine(state: Refinement) {
     state.previous = emptySet()
     state.target = current.size
     state.pins = editor.pins
+    if (!album.byDate && current.size > 1) {
+        state.lockedFirst = current.first().takeIf { it in state.pins }
+        state.lockedLast = current.last().takeIf { it in state.pins }
+    }
     state.open = true
     state.dirty = false
     updatePreview(state, gemsOnly = true)
@@ -129,10 +148,11 @@ internal fun Trip.directEdit(direction: Direction) {
     val state = editor.refinement?.takeIf { it.open } ?: return
     if (state.direction == direction) return
     state.editing = true
+    val morePeople = direction.emphasis == Emphasis.PEOPLE && state.direction.emphasis != Emphasis.PEOPLE
     state.direction = direction
     state.base = Album(emptyList())
     state.previous = emptySet()
-    updatePreview(state)
+    updatePreview(state, morePeople = morePeople)
 }
 
 internal fun Trip.refreshEdit() {
@@ -143,35 +163,61 @@ internal fun Trip.refreshEdit() {
     updatePreview(state)
 }
 
-internal fun Trip.addGem(photo: Photo) {
+// Both actions are provisional. Replacing a suggestion needs an explicit
+// unpinned destination, including at capacity. Never eject an unseen pick.
+internal fun Trip.addGem(photo: Photo, replace: Photo? = null) {
     val state = editor.refinement?.takeIf { it.open && !it.busy } ?: return
-    if (state.gems.none { it.photo == photo } || state.pins.size >= MAX_PICKS) return
-    state.editing = true
     val old = state.preview
-    state.pins = state.pins + photo.uri
-    state.target = (old.moments.size + 1).coerceAtMost(state.maximum)
-    if (old.moments.size < MAX_PICKS) {
-        val added = old.useLocal(photo, null, state.pins, editor.digests)
-        val position = if (photo.time <= 0) -1 else old.moments.indexOfFirst {
-            val time = it.pick.photo.time
-            time <= 0 || time > photo.time
-        }
-        state.preview = if (position < 0 || added.byDate) added
-            else added.movePick(added.moments.lastIndex,position)
-        state.base = state.preview
-        updatePreview(state, gemsOnly = true)
-    } else {
-        // At capacity keep the other 99 strongest existing picks.
-        updatePreview(state, replaceWith = photo)
+    if (state.gems.none { it.photo == photo } || old.containsPick(photo, editor.digests)) return
+    val slot = replace?.let { p ->
+        if (p.uri in state.pins) return
+        old.moments.indexOfFirst { it.pick.photo == p }.takeIf { it >= 0 } ?: return
     }
+    if (slot == null && old.moments.size >= MAX_PICKS) return
+    val next = old.useLocal(photo, slot, state.pins, editor.digests).markChosen(slot ?: old.moments.size)
+    state.pins = state.pins + photo.uri
+    previewChoice(state, next, photo, if (slot == null) "Added and pinned" else "Replaced and pinned")
+}
+
+internal fun Trip.restorePick(old: Photo, replacement: Photo?) {
+    val state = editor.refinement?.takeIf { it.open && !it.busy } ?: return
+    val next = state.preview.restorePhoto(album, old, replacement, state.pins, editor.digests) ?: return
+    previewChoice(state, next, old, "Restored")
+}
+
+internal fun Trip.pinEnd(first: Boolean) {
+    val state = editor.refinement?.takeIf { it.open && !it.busy } ?: return
+    val photos = state.preview.visiblePhotos()
+    val photo = if (first) photos.first() else photos.last()
+    if (photo.uri in state.pins) return
+    state.pins = state.pins + photo.uri
+    if (!state.preview.byDate) {
+        if (first) state.lockedFirst = photo.uri else state.lockedLast = photo.uri
+    }
+    previewChoice(state, state.preview, photo, "Pinned")
+}
+
+private fun Trip.previewChoice(state: Refinement, next: Album, photo: Photo, action: String) {
+    state.editing = true
+    state.preview = next.protectEnds(state.lockedFirst, state.lockedLast)
+    // A resize can cancel the suggestion refresh immediately after this tap.
+    // Its base must already include the new pin and the explicit replacement.
+    state.base = state.preview
+    state.target = next.moments.size
+    state.focusUri = photo.uri
+    val position = state.preview.visiblePhotos().indexOfFirst { it.uri == photo.uri } + 1
+    updatePreview(state, gemsOnly = true, notice = "$action at $position · ${state.target} total")
 }
 
 private fun Trip.updatePreview(
-    state: Refinement, resize: Boolean = false, gemsOnly: Boolean = false, replaceWith: Photo? = null
+    state: Refinement, resize: Boolean = false, gemsOnly: Boolean = false, notice: String = "",
+    morePeople: Boolean = false
 ) {
     state.job?.cancel()
     state.busy = true
     state.message = ""
+    state.gems = emptyList()
+    if (!gemsOnly) state.focusUri = null
     val target = state.target
     val direction = state.direction
     val pins = state.pins
@@ -181,31 +227,39 @@ private fun Trip.updatePreview(
     val pool = state.pool
     val features = state.features
     val original = album
+    val first = state.lockedFirst
+    val last = state.lockedLast
     state.job = viewModelScope.launch {
         try {
             if (resize) delay(45)
-            val next = withContext(Dispatchers.Default) {
+            val result = withContext(Dispatchers.Default) {
                 when {
                     gemsOnly -> before
-                    replaceWith != null -> {
-                        val shrunk = resizeAlbum(before,pool,features,pins - replaceWith.uri,MAX_PICKS - 1,direction)
-                        shrunk.useLocal(replaceWith,null,pins,editor.digests)
-                    }
                     resize && base.moments.isNotEmpty() -> resizeAlbum(base,pool,features,pins,target,direction)
-                    else -> {
-                        val result = curatedAlbum(pool,pins,target,features,direction,previous)
-                        result.copy(byDate = original.byDate && result.moments.size > 1 &&
-                            result.moments.any { it.pick.photo.time > 0 })
-                    }
+                    else -> curatedAlbum(pool,pins,target,features,direction,previous)
                 }
             }
+            val noNewPeople = morePeople && result.peopleCount(features) <= before.peopleCount(features)
+            val next = if (noNewPeople) before else result.copy(
+                byDate = original.byDate && result.moments.any { it.pick.photo.knownDate }
+            ).protectEnds(first, last).keepUnchanged(original)
             check(next.pickIds().containsAll(pins))
             state.preview = next
             if (!resize || base.moments.isEmpty()) state.base = next
+            state.preferenceOnly = next == original && direction != state.applied && pins == editor.pins
             state.dirty = next != original || direction != state.applied || pins != editor.pins
+            val portraitPosition = if (morePeople) {
+                val existing = before.pickIds()
+                next.visiblePhotos().indexOfFirst { it.uri !in existing && features[it.uri]?.faces?.isNotEmpty() == true } + 1
+            } else 0
+            if (portraitPosition > 0) state.focusUri = next.visiblePhotos()[portraitPosition - 1].uri
             state.message = when {
-                next.moments.size < target -> "Found ${next.moments.size} distinct picks worth keeping."
-                !resize && !gemsOnly && next.pickIds() == before.pickIds() -> "These are still the strongest picks."
+                notice.isNotEmpty() -> notice
+                noNewPeople -> "No extra photos with detected faces. Your sequence stays the same."
+                next.moments.size < target -> "Found ${next.moments.size} for your target of $target."
+                state.preferenceOnly -> "${direction.style.title} · ${direction.emphasis.title}"
+                !state.dirty && state.editing -> "No changes to your album."
+                portraitPosition > 0 -> "Photo $portraitPosition adds a view with detected faces."
                 else -> ""
             }
             state.gems = withContext(Dispatchers.Default) { hiddenGems(pool,features,next) }
@@ -214,6 +268,7 @@ private fun Trip.updatePreview(
         } catch (_: Exception) {
             state.message = "Couldn’t finish this edit. Try another size or go back."
             state.dirty = false
+            state.preferenceOnly = false
         } finally {
             if (isActive) state.busy = false
         }
@@ -234,9 +289,12 @@ internal fun Trip.applyRefine() {
             }
             retainEdits(newPhotos.mapTo(linkedSetOf()) { it.uri })
         }
-        if (edit(next,-1,changeSummary(album, next, state.pins),state.pins,before = editor.active, direction = state.direction)) {
-            editor.scrollIndex = 0
-            editor.scrollOffset = 0
+        val summary = when {
+            state.preferenceOnly -> "Saved ${state.direction.style.title} · ${state.direction.emphasis.title}."
+            next == album && state.pins != editor.pins -> "${state.pins.size} pinned."
+            else -> changeSummary(album, next, state.pins)
         }
+        val focus = next.moments.indexOfFirst { it.pick.photo.uri == state.focusUri }
+        edit(next, focus, summary, state.pins, before = editor.active, direction = state.direction)
     }
 }

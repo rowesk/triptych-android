@@ -6,7 +6,7 @@ import kotlin.math.abs
 import kotlin.math.ln
 
 internal fun Candidate.sameScene(other: Candidate): Boolean {
-    val burst = photo.time > 0 && other.photo.time > 0 &&
+    val burst = photo.knownDate && other.photo.knownDate &&
         abs(photo.time - other.photo.time) <= 180_000
     return if (burst) similarTo(other, 14, 45) else similarTo(other, 6, 18)
 }
@@ -25,14 +25,14 @@ internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>, target:
     if (picks.size > target) throw ReviewError("You pinned ${picks.size} photos. Increase the album size or unpin some photos.")
     val remaining = pool.filter { it.photo.uri !in pins && it.light in 6..249 && it.focus > 1.0 }
         .sortedByDescending { it.quality() }.toMutableList()
-    val days = remaining.associateWith { if (it.photo.time > 0) it.photo.time.localDate() else null }
-    val counts = picks.groupingBy { if (it.photo.time > 0) it.photo.time.localDate() else null }.eachCount().toMutableMap()
+    val days = remaining.associateWith { if (it.photo.knownDate) it.photo.time.localDate() else null }
+    val counts = picks.groupingBy { if (it.photo.knownDate) it.photo.time.localDate() else null }.eachCount().toMutableMap()
     remaining.removeAll { candidate -> picks.any { it.sameScene(candidate) } }
     while (picks.size < target && remaining.isNotEmpty()) {
         val best = remaining.maxBy { candidate ->
             val day = days[candidate]
-            val recently = candidate.photo.time > 0 && picks.any {
-                it.photo.time > 0 && abs(it.photo.time - candidate.photo.time) < 900_000
+            val recently = candidate.photo.knownDate && picks.any {
+                it.photo.knownDate && abs(it.photo.time - candidate.photo.time) < 900_000
             }
             candidate.quality() - (counts[day] ?: 0) * 0.5 - (if (recently) 0.6 else 0.0)
         }
@@ -57,9 +57,16 @@ internal fun onDeviceAlbum(approved: List<Candidate>, pins: Set<String>, target:
     }, byDate = true, shortOf = target.takeIf { picks.size < it })
 }
 
-internal fun Trip.pickOnDevice(includeSkipped: Boolean = true) = work("Choosing highlights on this phone", true) {
+// The UI, Home and the actual scan all read the same persisted choice.
+internal fun ImportState.localPool(approved: Set<String>, excluded: Set<String>, all: Boolean = includeSkipped) =
+    localCandidates(if (all) approved else approved.intersect(shortlist), excluded, all)
+
+internal fun Trip.localPool(all: Boolean = imports.includeSkipped): List<Candidate> =
+    imports.localPool(selected.mapTo(hashSetOf()) { it.photo.uri }, excluded, all)
+
+internal fun Trip.pickOnDevice() = work("Choosing highlights on this phone", true) {
     val approved = selected.associateBy { it.photo.uri }
-    val pool = imports.localCandidates(approved.keys, excluded, includeSkipped)
+    val pool = imports.localPool(approved.keys, excluded)
     val pinned = imports.pins
     val target = imports.target
     if (pinned.size > target) throw ReviewError("Increase the album size or unpin some photos.")
@@ -67,6 +74,13 @@ internal fun Trip.pickOnDevice(includeSkipped: Boolean = true) = work("Choosing 
     if (!scan.versions.keys.containsAll(pinned))
         throw ReviewError("A pinned photo changed or is unavailable. Select it again or unpin it.")
     if (scan.readable.isEmpty()) throw ReviewError("No photos available. Check access and select them again.")
+    if (pool.size == 1) {
+        val only = scan.readable.single().photo
+        val single = Album(listOf(Moment(listOf(Frame(only, "You chose this photo.")))))
+        verifyLocal(single, scan.versions)
+        acceptResult(single)
+        return@work
+    }
     val ml = scan.features.isNotEmpty() && scan.features.keys.containsAll(pinned)
     val candidates = if (ml) scan.readable.filter { it.photo.uri in scan.features } else scan.readable
     val result = withContext(Dispatchers.Default) {

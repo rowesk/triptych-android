@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych 0.7.0 for Android</a></strong>
+  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download the latest Android release</a></strong>
   &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
   &nbsp; · &nbsp; <a href="https://rowesk.info/triptych">Try the demo</a>
   &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
@@ -15,13 +15,15 @@
 
 You took twelve photos of the same view, three of lunch and one blurry picture of your friends that you absolutely want to keep. Pin that one. Triptych can help you choose the rest.
 
-**Find your holiday.** Search by date, narrow the trip by place or choose photos from Gallery. Pin any favourites that have to make the cut. Tap **Pick on this phone** to get a first album. Triptych starts with 20 photos and picks fewer if there aren’t enough strong shots.
+This branch previews [Triptych 0.8.0](docs/ALBUM-FIRST.md). The download above still points to the latest published release.
 
-**Make it yours.** Drag the slider above your photos. Tap **Fewer** or **More** to change the count by one, or tap the number to set an exact size up to 100. Pinned photos stay in every version. Open a photo to compare alternatives. Drag photos to change the story order, or select **By date** for the original timeline.
+**Find your holiday.** Search by date, narrow the trip by place or choose photos from Gallery. Tap a picture to pin it. Untick anything you want to leave out. For large trips, choose whether Triptych should consider every eligible photo or just the shortlist. You can also choose every picture yourself.
 
-The on-device picker can preview seven styles using your own photos. Under **Fine-tune**, ask for more people, scenery, candid moments or variety. **Worth another look** shows photos outside the album that you can add and pin. Tap **Show original** to switch between versions, or hold it for a quick look. Keep or discard the preview. **Undo** restores the previous selection.
+**Read the album.** Tap **Preview** to see the complete frames in order. Open a photo in the editor to compare alternatives, pin it or make it the cover. The cover has its own crop. Changing it leaves both your photo and the story order alone.
 
-**Save and share.** Tap **Save** and name your album. **Create album** copies the full-size files into <code>Pictures/Triptych</code>. Your originals stay where they are. Share photos or send the trip as a single HTML gallery that opens offline.
+**Make it yours.** Tap the count to enter a size up to 100. Open **Adjust** to try a different style, see overlooked photos or ask for more people or scenery. Compare what came in and what went out, restore an individual shot or discard the whole change. Drag to rearrange the story. Choose **Order** to switch to capture dates.
+
+**Save and share.** Tap **Name and save**. Check the album title, destination and space before saving full-size copies to <code>Pictures/Triptych</code>. Your originals stay where they are. Share JPEGs without the original metadata, or save an ordered HTML gallery that opens offline.
 
 <p align="center">
   <img src="docs/screens/flow-home.webp" width="31%" alt="Find a holiday">
@@ -30,9 +32,9 @@ The on-device picker can preview seven styles using your own photos. Under **Fin
 </p>
 
 <p align="center">
-  <img src="docs/screens/flow-results.webp" width="31%" alt="Adjust album size directly above the picks">
+  <img src="docs/screens/flow-results.webp" width="31%" alt="Edit, rearrange or preview the album">
   <img src="docs/screens/flow-styles.webp" width="31%" alt="Preview seven styles with your trip photos">
-  <img src="docs/screens/flow-tune.webp" width="31%" alt="Fine-tune the selection and find overlooked photos">
+  <img src="docs/screens/flow-album.webp" width="31%" alt="Read the album in order with uncropped photos">
 </p>
 
 <p align="center">
@@ -45,9 +47,9 @@ These Android 15 emulator screenshots show the offline picker running on the gen
 
 ## How it chooses
 
-Triptych runs bundled Google ML Kit models on approved previews. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. Triptych checks for lost detail in highlights and shadows, distracting edges and repeated views. It keeps outings in order and mixes wide views, people and details within each outing. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
+Triptych runs bundled Google ML Kit models on the photos in your chosen pool. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. Triptych checks for lost detail in highlights and shadows, distracting edges and repeated views. It keeps outings in order and mixes wide views, people and details within each outing. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
 
-In **Settings**, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. **Pick on this phone** still runs locally.
+From **Optional AI review** on Home, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. The **Suggest** button still runs locally.
 
 The standard build has internet permission. The optional offline-only build removes it. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md) · [How the picker works and where it struggles](docs/OFFLINE.md)
 

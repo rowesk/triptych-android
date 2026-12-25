@@ -16,8 +16,8 @@
         <item quantity="other">Triptych kept the results of %1$d requests.</item>
     </plurals>
     <plurals name="approval_private">
-        <item quantity="one">Check %1$d possible private item</item>
-        <item quantity="other">Check %1$d possible private items</item>
+        <item quantity="one">%1$d possible private photo</item>
+        <item quantity="other">%1$d possible private photos</item>
     </plurals>
     <plurals name="approval_changed">
         <item quantity="one">%1$d photo changed since the last scan</item>

@@ -1,4 +1,19 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
     <path android:fillColor="#284ABB" android:pathData="M0,0H72V72H0Z"/>
-    <path android:fillColor="#FCFBF7" android:strokeWidth="2" android:strokeColor="#284ABB" android:pathData="M10,28L31,19L44,48L23,57Z M22,19L45,17L48,50L25,52Z M37,16L60,21L53,54L30,49Z"/>
+    <!-- Same card centres, corner radii and angles as Wordmark, reversed on the blue tile. -->
+    <group android:scaleX="1.5" android:scaleY="1.5" android:translateX="10.5" android:translateY="12">
+        <group android:rotation="-23" android:pivotX="10" android:pivotY="16">
+            <path android:fillColor="#FCFBF7" android:strokeWidth="1" android:strokeColor="#284ABB"
+                android:pathData="M3.5,3.5H16.5Q19,3.5 19,6V26Q19,28.5 16.5,28.5H3.5Q1,28.5 1,26V6Q1,3.5 3.5,3.5Z"/>
+        </group>
+        <group android:rotation="-5" android:pivotX="17" android:pivotY="16">
+            <path android:fillColor="#FCFBF7" android:strokeWidth="1" android:strokeColor="#284ABB"
+                android:pathData="M10.5,3.5H23.5Q26,3.5 26,6V26Q26,28.5 23.5,28.5H10.5Q8,28.5 8,26V6Q8,3.5 10.5,3.5Z"/>
+        </group>
+        <group android:rotation="14" android:pivotX="24" android:pivotY="16">
+            <path android:fillColor="#FCFBF7" android:strokeWidth="1" android:strokeColor="#284ABB"
+                android:pathData="M17.5,3.5H30.5Q33,3.5 33,6V26Q33,28.5 30.5,28.5H17.5Q15,28.5 15,26V6Q15,3.5 17.5,3.5Z"/>
+        </group>
+    </group>
 </vector>

@@ -9,7 +9,7 @@ internal fun Album.movePick(from: Int, to: Int): Album {
 internal fun Album.removePick(slot: Int, pins: Set<String>): Album {
     require(moments.size > 1 && moments[slot].pick.photo.uri !in pins)
     val remaining = moments.toMutableList().apply { removeAt(slot) }
-    return copy(moments = remaining, shortOf = null, byDate = byDate && remaining.size > 1 && remaining.any { it.pick.photo.time > 0 })
+    return copy(moments = remaining, shortOf = null, byDate = byDate && remaining.size > 1 && remaining.any { it.pick.photo.knownDate })
 }
 
 internal fun manualAlbum(photos: List<Photo>): Album {
@@ -36,7 +36,7 @@ internal fun Album.useLocal(photo: Photo, slot: Int?, pins: Set<String>, digests
         val alternate = current.frames.indexOfFirst { it.photo.uri == photo.uri }
         if (alternate >= 0) {
             val next = swap(slot, alternate)
-            return next.copy(byDate = byDate && next.moments.any { it.pick.photo.time > 0 })
+            return next.copy(byDate = byDate && next.moments.any { it.pick.photo.knownDate })
         }
     }
 
@@ -56,5 +56,27 @@ internal fun Album.useLocal(photo: Photo, slot: Int?, pins: Set<String>, digests
         val others = old.frames.filterIndexed { index, _ -> index != old.choice }
         cleaned[slot] = Moment(listOf(frame, old.pick) + others.take(5))
     }
-    return copy(moments = cleaned, shortOf = if (slot == null) null else shortOf, byDate = byDate && cleaned.any { it.pick.photo.time > 0 })
+    return copy(moments = cleaned, shortOf = if (slot == null) null else shortOf, byDate = byDate && cleaned.any { it.pick.photo.knownDate })
+}
+
+// Keep the default replacement path locked. Only the explicit transfer action
+// can move an existing pin, and it must replace the very photo that owns it.
+internal fun Set<String>.afterReplacement(old: Photo, replacement: Photo, transfer: Boolean): Set<String>? {
+    if (transfer != (old.uri in this)) return null
+    return if (transfer) this - old.uri + replacement.uri else this
+}
+
+// A comparison reason belongs to the original comparison. Once accepted,
+// "similar to this pick" would describe a photo in relation to itself.
+internal fun Album.markChosen(slot: Int): Album = copy(moments = moments.mapIndexed { i, moment ->
+    if (i != slot) moment else moment.copy(frames = moment.frames.mapIndexed { index, frame ->
+        if (index == moment.choice) frame.copy(reason = "You chose this photo.") else frame
+    })
+})
+
+// null means the attempted addition would exceed the album limit.
+internal fun List<Photo>.toggleManualPick(photo: Photo): List<Photo>? = when {
+    any { it.uri == photo.uri } -> filterNot { it.uri == photo.uri }
+    size >= MAX_PICKS -> null
+    else -> this + photo
 }

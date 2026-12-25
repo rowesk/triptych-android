@@ -3,6 +3,7 @@ package info.rowesk.triptych
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.platform.app.InstrumentationRegistry
@@ -24,9 +25,10 @@ class ShareTest {
         generated.forEach { it.delete() }
     }
 
-    private fun fixture(): File {
+    private fun fixture(color: Int = Color.BLACK): File {
         val file = File.createTempFile("camera-", ".jpg", dir).also { generated.add(it) }
         val image = Bitmap.createBitmap(2200, 320, Bitmap.Config.ARGB_8888)
+        image.eraseColor(color)
         file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
         image.recycle()
         ExifInterface(file).apply {
@@ -89,6 +91,31 @@ class ShareTest {
         assertEquals(html.indexOf(marker), html.lastIndexOf(marker))
         checkStill(Base64.getDecoder().decode(html.substringAfter(marker).substringBefore('"')), 1600)
         assertEquals("text/html", context.shareIntent(gallery).type)
+    }
+
+    @Test fun coverUsesTheChosenSavedPositionAndLeavesTheNumberedFramesInOrder() {
+        val first = uri(fixture(Color.RED))
+        val cover = uri(fixture(Color.BLUE))
+        val gallery = context.prepareShare(ShareFormat.GALLERY, "South (2)", mapOf(1 to first, 4 to cover),
+            coverIndex = 4, coverFocus = .75f).also { shares.add(it) }
+        val html = gallery.files.single().readText()
+        assertTrue(html.contains("South (2)"))
+        assertTrue(html.contains("2 photos</header>"))
+        assertTrue(html.contains("object-fit:cover;object-position:75% 75%"))
+        val frames = html.split("data:image/jpeg;base64,").drop(1).map {
+            Base64.getDecoder().decode(it.substringBefore('"'))
+        }
+        assertEquals(3, frames.size)
+        checkStill(frames[0], 400)
+        checkStill(frames[1], 1600)
+        checkStill(frames[2], 1600)
+        val blue = frames.map { bytes ->
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val pixel = bitmap.getPixel(0, 0)
+            bitmap.recycle()
+            Color.blue(pixel) > Color.red(pixel)
+        }
+        assertEquals(listOf(true, false, true), blue)
     }
 
     @Test fun errorsAndCancellationDiscardPartialSharesAndPruningKeepsRecentHandoffs() {

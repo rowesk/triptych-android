@@ -85,7 +85,7 @@ class TripTest {
         onScreen(Step.APPROVE)
         val removed = trip.selected.first().photo
         ui.runOnIdle { trip.exclude(removed) }
-        click("Pick on this phone")
+        click("Suggest 20 photos")
         onScreen(Step.RESULTS)
         assertFalse(trip.hasKey)
         assertEquals(20, trip.album.moments.size)
@@ -116,34 +116,45 @@ class TripTest {
         assertEquals(80,trip.selected.size)
         ui.onNodeWithContentDescription("Preview 1").performClick()
         capture("approve")
-        click("Pick on this phone")
+        click("Suggest 20 photos")
         onScreen(Step.RESULTS)
         assertEquals(20,trip.album.moments.size)
         capture("results")
+        click("Preview")
+        ui.onNode(hasText("20 photos") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        capture("readthrough")
+        click("Close")
+        assertFalse(trip.viewingAlbum)
+        click("Order")
         click("By date")
+        click("Order")
         click("Story")
         val slot = trip.album.moments.indexOfFirst { it.frames.size > 1 }
         assertTrue(slot >= 0)
         ui.onNodeWithContentDescription("Open photo ${slot+1}").performScrollTo().performClick()
-        ui.waitUntil(12000) { ui.onAllNodes(hasText("Keep this photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(12000) { ui.onAllNodes(hasContentDescription("Enlarge photo",substring=true) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         capture("compare")
         ui.onAllNodesWithText("Unavailable").assertCountEquals(0)
-        ui.onNodeWithContentDescription("Preview option 2").performClick()
+        val rival = hasContentDescription("Alternative 1 of ", substring = true) and isEnabled()
+        ui.waitUntil(5000) { ui.onAllNodes(rival).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(rival).performClick()
         assertEquals(0,trip.album.moments[slot].choice)
-        ui.waitUntil(5000) { ui.onAllNodes(hasText("Use this photo") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
-        click("Use this photo")
+        ui.waitUntil(5000) { ui.onAllNodes(hasText("Use this instead") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        click("Use this instead")
         assertEquals(1,trip.album.moments[slot].choice)
         assertEquals(0,requests)
-        click("Save 20 photos")
+        click("Name and save")
         onScreen(Step.NAME)
-        val folder = if (InstrumentationRegistry.getArguments().getString("capture") == "yes" &&
-            resolver.freeName("Amalfi in June") == "Amalfi in June") "Amalfi in June" else "Amalfi $stamp"
+        val folder = if (InstrumentationRegistry.getArguments().getString("capture") == "yes")
+            listOf("Amalfi in June", "The Amalfi Coast", "Days in Amalfi", "Our Italian summer")
+                .firstOrNull { resolver.freeName(it) == it } ?: "Amalfi $stamp"
+        else "Amalfi $stamp"
         ui.onNode(hasSetTextAction()).performTextReplacement(folder)
         ui.onNode(hasSetTextAction()).performImeAction()
         ui.waitForIdle()
-        ui.waitUntil(5000) { ui.onAllNodes(hasText("Create album") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(5000) { ui.onAllNodes(hasText("Save 20 copies") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         capture("name")
-        ui.onNodeWithText("Create album").performScrollTo().assertIsDisplayed().performClick()
+        ui.onNodeWithText("Save 20 copies").performScrollTo().assertIsDisplayed().performClick()
         onScreen(Step.SAVED)
         assertEquals(trip.error,20,trip.saved)
         capture("saved")
@@ -208,7 +219,7 @@ class TripTest {
             ui.runOnIdle { trip.go(Step.PLACE) }
             ui.onNodeWithText("Back to trip dates").performScrollTo().performClick()
             onScreen(Step.DATES)
-            ui.onNodeWithText("Choose from Gallery").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText(context.getString(R.string.find_choose)).performScrollTo().assertIsDisplayed()
             return
         }
         seed(1)
@@ -219,7 +230,6 @@ class TripTest {
         }
         ui.waitUntil(10000) { trip.imports.stats != null }
         capture("dates")
-        ui.onNodeWithText("Date shortcuts").performScrollTo().performClick()
         ui.onNodeWithText(context.getString(R.string.find_week)).performScrollTo().performClick()
         assertEquals(LocalDate.now().minusDays(6), trip.from)
         ui.onNodeWithText(context.getString(R.string.find_undo)).performScrollTo().performClick()
@@ -396,7 +406,7 @@ class TripTest {
         ui.onNode(hasSetTextAction()).performTextReplacement("37")
         click("Set size")
         ui.onNodeWithText("Album size · 37").assertExists()
-        click("Pick on this phone")
+        click("Suggest 37 photos")
         onScreen(Step.RESULTS)
         assertEquals(37, trip.album.moments.size)
         ui.onNodeWithText("Add photo").assertExists()
@@ -409,8 +419,8 @@ class TripTest {
         val photos = List(4) { seed(it) }
         ui.runOnIdle { trip.pick(photos) }
         onScreen(Step.APPROVE)
-        click("Album size · 20")
-        click("30")
+        click("Album size · 4")
+        ui.onNode(hasSetTextAction()).performTextReplacement("30")
         click("Set size")
         ui.runOnIdle {
             val restored = ImportState()
@@ -419,7 +429,7 @@ class TripTest {
             restored.restore(trip.imports.toJson().apply { remove("target") })
             assertEquals(20, restored.target)
         }
-        click("Pick on this phone")
+        click("Suggest 4 photos")
         onScreen(Step.RESULTS)
         ui.onNodeWithText("You asked for 30", substring = true).assertExists()
         click("Add photo")
@@ -433,7 +443,7 @@ class TripTest {
         }
         onScreen(Step.APPROVE)
         ui.runOnIdle { trip.imports.target = 8 }
-        click("Pick on this phone")
+        click("Suggest 8 photos")
         onScreen(Step.RESULTS)
         val first = trip.album
         val pin = first.moments.first().pick.photo.uri
@@ -446,6 +456,8 @@ class TripTest {
         ui.runOnIdle { trip.open(0); trip.togglePin() }
         ready()
         capture("refine")
+        click("Adjust")
+        capture("adjust")
         ui.onNodeWithContentDescription("Album size").performTouchInput {
             // Start on the thumb. Material extends the accessibility bounds
             // past the interactive track on both sides.
@@ -458,6 +470,7 @@ class TripTest {
         assertTrue(state.preview.pickIds().containsAll(first.pickIds()))
         click("Discard")
         ready()
+        click("Adjust")
         click("Fewer")
         ready()
         assertEquals(7,state.preview.moments.size)
@@ -475,18 +488,23 @@ class TripTest {
         click("Discard")
         ready()
         assertEquals(first,trip.album)
+        click("Adjust")
         click("Fewer")
         ready()
+        click("Adjust")
         click("Style · Highlights")
         capture("styles")
+        ui.waitUntil(6000) { ui.onAllNodes(hasText("Postcards") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Postcards").performScrollTo().performClick()
         ready()
+        click("Adjust")
         click("Fine-tune")
         capture("tune")
         click("More scenery")
         ready()
         assertEquals(AlbumStyle.POSTCARD,state.direction.style)
         assertEquals(Emphasis.PLACES,state.direction.emphasis)
+        click("Adjust")
         click("Fine-tune")
         ui.onNodeWithText("Try a different selection").performScrollTo().performClick()
         ready()
@@ -494,9 +512,10 @@ class TripTest {
         assertEquals(first,trip.album)
         capture("preview")
         val gem = state.gems.first().photo.uri
-        click("Fine-tune")
-        ui.onNodeWithText("Worth another look").performScrollTo().performClick()
+        click("Adjust")
+        ui.onNodeWithText("${state.gems.size} more worth a look").performScrollTo().performClick()
         capture("gems")
+        ui.waitUntil(6000) { ui.onAllNodes(hasText("Add and pin") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         ui.onAllNodesWithText("Add and pin")[0].performClick()
         ready()
         assertTrue(gem in state.preview.pickIds() && gem in state.pins)
@@ -525,4 +544,152 @@ class TripTest {
         assertFalse(state.editing)
     }
 
+
+    @Test fun coverChangesNeverReorderOrCropTheSavedPhotographs() {
+        val photos = listOf(3, 0, 4, 7).map { resolver.picked(seed(it)) }
+        val initial = manualAlbum(photos)
+        ui.runOnIdle {
+            trip.album = initial
+            trip.name = "Amalfi in June"
+            assertTrue(trip.remember())
+            trip.go(Step.RESULTS)
+        }
+        fun waitFor(query: SemanticsMatcher) {
+            ui.waitUntil(8000) { ui.onAllNodes(query).fetchSemanticsNodes().isNotEmpty() }
+        }
+        val first = hasContentDescription("Open photo 1") and isEnabled()
+        val second = hasContentDescription("Open photo 2") and isEnabled()
+        waitFor(first)
+        waitFor(second)
+        capture("four")
+        // Exercise a long press and cross the gutter with the real pointer handler.
+        val delta = ui.onNode(second).fetchSemanticsNode().boundsInRoot.center -
+            ui.onNode(first).fetchSemanticsNode().boundsInRoot.center
+        ui.onNode(first).performTouchInput { down(center) }
+        ui.mainClock.advanceTimeBy(800)
+        ui.onNode(first).performTouchInput {
+            advanceEventTime(800)
+            moveTo(center + delta * .5f, delayMillis = 100)
+            moveTo(center + delta, delayMillis = 100)
+            up()
+        }
+        ui.waitUntil(3500) { trip.album.moments[1].pick.photo == photos[0] }
+        click("Undo")
+        assertEquals(initial, trip.album)
+        waitFor(second)
+        ui.onNode(second).performClick()
+        waitFor(hasText("Make cover"))
+        ui.onNodeWithText("Make cover").performScrollTo().performClick()
+        onScreen(Step.RESULTS)
+        assertEquals(1, trip.coverIndex())
+        assertEquals(initial, trip.album)
+        ui.onNode(second).performClick()
+        waitFor(hasText("Adjust cover"))
+        ui.onNodeWithText("Adjust cover").performScrollTo().performClick()
+        click("Crop to square")
+        ui.onNodeWithContentDescription("Crop position").performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.75f) }
+        capture("crop")
+        click("Apply")
+        assertEquals(.75f, trip.coverFocus)
+        ui.runOnIdle { trip.sort(true) }
+        assertEquals(0, trip.coverIndex())
+        assertEquals(photos[1], trip.coverPhoto())
+        ui.runOnIdle { trip.open(1); trip.remove() }
+        assertNull(trip.coverIndex())
+        click("Undo")
+        assertEquals(photos[1], trip.coverPhoto())
+        assertEquals(.75f, trip.coverFocus)
+        click("Preview")
+        waitFor(hasContentDescription("Photo 1 of 4"))
+        capture("album")
+        ui.onNodeWithContentDescription("Photo 1 of 4").performClick()
+        val zoom = hasContentDescription(context.getString(R.string.viewer_zoom_in)) and isEnabled()
+        waitFor(zoom)
+        ui.onNode(zoom).performClick()
+        ui.onNodeWithContentDescription(context.getString(R.string.viewer_reset)).assertIsEnabled()
+        ui.onNodeWithContentDescription(context.getString(R.string.viewer_close)).performClick()
+        click("Close")
+        click("Name and save")
+        onScreen(Step.NAME)
+        ui.onNodeWithText("View album").performScrollTo().performClick()
+        waitFor(hasContentDescription("Photo 1 of 4"))
+        click("Close")
+        waitFor(hasText("Save 4 copies") and isEnabled())
+        ui.onNodeWithText("Save 4 copies").performScrollTo().performClick()
+        onScreen(Step.SAVED)
+        assertEquals(trip.error, 4, trip.saved)
+        assertEquals(trip.savedPhotos.first(), trip.coverPhoto())
+        ui.onNodeWithText("View album").performScrollTo().performClick()
+        waitFor(hasContentDescription("Photo 1 of 4"))
+        click("Close")
+        val next = ui.runOnIdle { Trip(trip.app).apply { restore() } }
+        ui.waitUntil(10000) { next.progress.isEmpty() }
+        assertEquals(Step.SAVED, next.page)
+        assertEquals(trip.coverPhoto(), next.coverPhoto())
+        assertEquals(.75f, next.coverFocus)
+        assertTrue(next.draftUpdatedAt > 0L)
+        ui.runOnIdle { trip.back() }
+        capture("returning")
+        for ((position, slot) in initial.copy(byDate = true).order.withIndex()) {
+            fun bytes(photo: Photo) = resolver.openInputStream(Uri.parse(photo.uri))!!.use { it.readBytes() }
+            assertArrayEquals(bytes(photos[slot]), bytes(next.savedPhotos[position]))
+        }
+    }
+
+    @Test fun oldDraftsKeepMissingDatesAndNewOnesDistinguishAssignedDaysFromCaptureTimes() {
+        val photos = listOf(Photo("content://test/unknown", 0),
+            Photo("content://test/archive", -59397928000L),
+            Photo("content://test/epoch", 0, dateSource = DateSource.CAPTURE),
+            Photo("content://test/trip", date.start(), dateSource = DateSource.TRIP_DAY))
+        val record = Project(manualAlbum(photos).copy(byDate = true), "Archive", "", emptyMap(),
+            emptySet(), emptyMap(), null, coverUri = photos[2].uri, coverFocus = .6f, updatedAt = 23)
+        val persisted = record.encode()
+        assertEquals(record, Project.decode(persisted))
+        assertEquals(listOf(1, 2, 3, 0), Project.decode(persisted).album.order)
+        assertNull(photos[3].captureTime)
+        val legacy = JSONObject(persisted).apply {
+            remove("updatedAt")
+            remove("cover")
+            remove("focus")
+            val items = getJSONArray("moments")
+            for (i in photos.indices) items.getJSONObject(i).getJSONArray("frames").getJSONArray(0).remove(3)
+        }
+        val old = Project.decode(legacy.toString())
+        assertFalse(old.album.moments.first().pick.photo.knownDate)
+        assertTrue(old.album.moments[1].pick.photo.knownDate)
+        assertNull(old.coverUri)
+        assertEquals(0L, old.updatedAt)
+    }
+
+    @Test fun gridAndViewerRetainSelectionOnRecreation() {
+        val photos = listOf(7, 0, 4, 3, 14, 6).map { resolver.picked(seed(it)) }
+        val album = manualAlbum(photos)
+        ui.runOnIdle {
+            trip.album = album
+            trip.name = "Six days by the sea"
+            trip.makeCover(photos[3])
+        }
+        val first = hasContentDescription("Open photo 4") and isEnabled()
+        ui.waitUntil(8000) { ui.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+        capture("layout")
+        ui.onNode(first).performClick()
+        onScreen(Step.PHOTO)
+        ui.waitUntil(8000) { ui.onAllNodesWithText("Adjust cover").fetchSemanticsNodes().isNotEmpty() }
+        capture("detail")
+        ui.onNodeWithText("Done").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Preview").performScrollTo().performClick()
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Close").assertIsDisplayed()
+        capture("reading")
+        click("Close")
+        ui.runOnIdle {
+            assertEquals(photos[3], trip.coverPhoto())
+            assertEquals(album, trip.album)
+        }
+        ui.onNodeWithText("Name and save").performScrollTo().performClick()
+        val button = hasText("Save 6 copies") and isEnabled()
+        ui.waitUntil(6000) { ui.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(button).performScrollTo().assertIsDisplayed()
+    }
 }

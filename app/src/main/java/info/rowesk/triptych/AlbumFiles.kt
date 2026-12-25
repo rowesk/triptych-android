@@ -145,7 +145,7 @@ internal fun ContentResolver.stagePhoto(
         put(Media.MIME_TYPE, mime)
         put(Media.RELATIVE_PATH, "$ALBUM_ROOT$folder/")
         put(Media.IS_PENDING, 1)
-        if (source.time > 0) put(Media.DATE_TAKEN, source.time)
+        source.captureTime?.let { put(Media.DATE_TAKEN, it) }
     }
     val dest = insert(destination, values) ?: throw IOException()
     try {

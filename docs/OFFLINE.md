@@ -1,6 +1,6 @@
 # How Triptych picks photos offline
 
-The standard app defaults to local selection. Settings offers optional API review. For a separate app without network access, build with `-PofflineOnly` to install `info.rowesk.triptych.offline`. Its manifest removes Android’s INTERNET permission after library merging. The selection screen has no key entry or paid action. The app can read local photos, choose and swap highlights, and save copies without connectivity. A separate cloud gallery provider may require connectivity to supply an original.
+The standard app defaults to local selection. Home offers optional AI review. For a separate app without network access, build with `-PofflineOnly` to install `info.rowesk.triptych.offline`. Its manifest removes Android’s INTERNET permission after library merging. The selection screen has no key entry or paid action. The app can read local photos, choose and swap highlights, and save copies without connectivity. A separate cloud gallery provider may require connectivity to supply an original.
 
 ## Models
 
@@ -18,19 +18,19 @@ Each unselected photo can belong to just one pick. Weak matches leave empty slot
 
 ## Shortlist and local review
 
-The default grid prepares up to 200 previews. The offline picker also checks eligible photos outside the grid, including additional takes from a burst. You can switch that off. It skips unreadable files, exact duplicates, exclusions and changed photos awaiting approval. It does not add suspected private images from outside the shortlist automatically. The separate paid review still uses only approved previews. **Prepare all eligible previews** expands the grid for inspection and can change the cost of a paid review.
+The default grid prepares up to 200 previews. The offline picker also checks eligible photos outside the grid, including additional takes from a burst. Select **Shortlist only** to limit the pool. Pinning a shortlisted photo leaves this choice intact. It skips unreadable files, exact duplicates, exclusions and changed photos awaiting approval. It does not add suspected private images from outside the shortlist automatically. The separate paid review still uses only approved previews. **Prepare all eligible previews** expands the grid for inspection and can change the cost of a paid review.
 
 ## Refining an album
 
-After local model selection, use **Album size**, **Style** or **Fine-tune** above the grid. Tap the count to enter an exact size. Old drafts, manual albums, API results and selections made when the models failed have no local analysis attached. Their existing editing tools still work.
+After local model selection, use **Adjust** to change the size, style or emphasis. Tap the count to enter an exact size. Old drafts, manual albums, API results and selections made when the models failed have no local analysis attached. Their existing editing tools still work.
 
 - Shrinking keeps a subset of the current picks. Growing keeps their relative order. Moving the slider back to its starting count restores the starting selection. Pins set the minimum size.
 - Styles change the score. Postcards favours views, Family album favours groups and Little details favours close subjects. Trip story rewards coverage of different outings and parts of long outings. Candid moments uses activity labels and smiles, which can also occur in posed shots. More variety gives extra weight to subjects missing from the selection. The style sheet scores each version on demand, using cached analysis to choose representative photos from its actual picks.
 - **Try a different selection** reduces the scores of unpinned picks from the previous preview. Strong favourites can survive. Different directions can produce the same set.
-- **Worth another look** offers up to eight good unused shots, with a preference for missed outings. When there are none, the button stays hidden. At 100 picks, adding a gem replaces an unpinned photo.
+- **Adjust** shows how many photos are worth another look. It offers up to eight good unused shots, with a preference for missed outings. When there are none, the button stays hidden. At 100 picks, adding a gem replaces an unpinned photo.
 - Tap or hold **Show original** to compare with the last committed album. **Keep** checks access to picks before committing. The previous selection, pins and style remain available through Undo. Leaving without applying discards the preview.
 
-The app retains source references and basic measurements for the current local draft. If Android closes the process, tapping **Load size and style options** rebuilds scene and face analysis from available originals. Large selections can take time. Android may revoke access to some picker files. The 5,000-photo limit has scope tests but has not had a full device performance run.
+The app retains source references and basic measurements for the current local draft. If Android closes the process, opening **Adjust** or tapping the album size rebuilds scene and face analysis from available originals. Large selections can take time. Android may revoke access to some picker files. The 5,000-photo limit has scope tests but has not had a full device performance run.
 
 ## Whole trip check
 

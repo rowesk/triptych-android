@@ -13,9 +13,25 @@ const val MAX_SOURCE = 5000
 
 fun Long.localDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 fun LocalDate.start(): Long = atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-fun Long.caption(): String = if (this > 0) localDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) else "Date unknown"
+enum class DateSource { UNKNOWN, CAPTURE, TRIP_DAY }
 
-data class Photo(val uri: String, val time: Long, val privateHint: Boolean = false)
+// Existing drafts used 0 for an absent timestamp. New imports distinguish it
+// from the instant at the Unix epoch, and keep assigned days out of Gallery metadata.
+data class Photo(
+    val uri: String, val time: Long, val privateHint: Boolean = false,
+    val dateSource: DateSource = if (time == 0L) DateSource.UNKNOWN else DateSource.CAPTURE
+) {
+    val knownDate get() = dateSource != DateSource.UNKNOWN
+    val captureTime get() = time.takeIf { dateSource == DateSource.CAPTURE }
+    internal fun withDateSource(value: String) =
+        if (value.isEmpty()) this else copy(dateSource = DateSource.valueOf(value))
+
+    fun caption(): String {
+        if (!knownDate) return "Date unknown"
+        val date = time.localDate().format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy"))
+        return if (dateSource == DateSource.TRIP_DAY) "Trip day · $date" else date
+    }
+}
 data class Geo(val lat: Double, val lon: Double) {
     fun near(other: Geo): Boolean {
         val x = sin(Math.toRadians(lat - other.lat) / 2).pow(2)
@@ -34,7 +50,7 @@ data class Moment(val frames: List<Frame>, val choice: Int = 0) {
 }
 data class Album(val moments: List<Moment>, val byDate: Boolean = false, val shortOf: Int? = null) {
     val order get() = if (byDate) moments.indices.sortedBy {
-        moments[it].pick.photo.time.takeIf { t -> t > 0 } ?: Long.MAX_VALUE
+        moments[it].pick.photo.takeIf { photo -> photo.knownDate }?.time ?: Long.MAX_VALUE
     } else moments.indices.toList()
     fun swap(slot: Int, choice: Int): Album {
         require(choice in moments[slot].frames.indices)
@@ -68,7 +84,7 @@ internal data class Selection(
     val similar: Set<String>
 )
 
-internal val photoOrder = compareBy<Photo> { it.time.takeIf { t -> t > 0 } ?: Long.MAX_VALUE }
+internal val photoOrder = compareBy<Photo> { it.takeIf { photo -> photo.knownDate }?.time ?: Long.MAX_VALUE }
     .thenBy { it.uri }
 
 fun shortlist(source: List<Candidate>): List<Candidate> = selectPhotos(source).keep
@@ -82,7 +98,7 @@ internal fun selectPhotos(source: List<Candidate>, pins: Set<String> = emptySet(
         .sortedWith(compareBy(photoOrder) { it.photo })
     val primary = unique.mapTo(hashSetOf()) { it.photo.uri }
     val duplicates = distinct.map { it.photo }.filterNot { it.uri in primary }
-    val days = unique.associate { it.photo.uri to it.photo.time.takeIf { t -> t > 0 }?.localDate() }
+    val days = unique.associate { it.photo.uri to it.photo.takeIf { p -> p.knownDate }?.time?.localDate() }
     val groups = mutableListOf<MutableList<Candidate>>()
     val reasons = mutableMapOf<String, String>()
     for (item in unique) {
@@ -91,7 +107,7 @@ internal fun selectPhotos(source: List<Candidate>, pins: Set<String> = emptySet(
             reasons[photo.uri] = "Very dark or bright"
             continue
         }
-        val group = if (photo.time <= 0) null else groups.asReversed().asSequence()
+        val group = if (!photo.knownDate) null else groups.asReversed().asSequence()
             .takeWhile { photo.time - it.first().photo.time <= 180_000 }
             .firstOrNull {
                 val head = it.first()
@@ -128,7 +144,7 @@ internal fun selectPhotos(source: List<Candidate>, pins: Set<String> = emptySet(
     if (byDay.size <= remaining) chosen.addAll(byDay)
     else repeat(remaining) { i -> chosen += byDay[i * byDay.lastIndex / maxOf(1, remaining - 1)] }
     // When otherwise equal, keep both ends of the trip before filling a dense middle.
-    val last = ranked.lastOrNull { it.photo.time > 0 && it.focus == ranked.firstOrNull()?.focus }
+    val last = ranked.lastOrNull { it.photo.knownDate && it.focus == ranked.firstOrNull()?.focus }
     if (last != null && chosen.size < MAX_PHOTOS) chosen += last
     for (item in ranked) {
         if (chosen.size == MAX_PHOTOS) break
@@ -155,7 +171,7 @@ data class DateStats(
 internal class DateActivity {
     private val days = sortedMapOf<LocalDate, Pair<Int, Photo>>()
     fun add(photo: Photo) {
-        if (photo.time <= 0) return
+        if (!photo.knownDate) return
         val day = photo.time.localDate()
         val old = days[day]
         days[day] = ((old?.first ?: 0) + 1) to (old?.second ?: photo)

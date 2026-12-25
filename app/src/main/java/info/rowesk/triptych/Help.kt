@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -27,21 +28,18 @@ internal fun diagnosticCode(page: Step): String = "TRIP-" + page.name
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     Title(stringResource(R.string.help_heading), size = 36)
-    Label(stringResource(R.string.help_build, version, "Offline"))
-    BodyCopy("Choose up to $MAX_SOURCE photos. Compare up to $MAX_PHOTOS on the shortlist or include all eligible photos. Save up to $MAX_PICKS.")
-    BodyCopy(stringResource(R.string.help_support))
-    val code = t.lastErrorCode
-    if (code.isEmpty()) BodyCopy(stringResource(R.string.help_no_error), true)
-    else {
-        Note(stringResource(R.string.help_last_error, code), stringResource(R.string.help_diagnostics))
-        Link(stringResource(R.string.help_copy)) {
-            (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .setPrimaryClip(ClipData.newPlainText("Triptych", code))
-            if (android.os.Build.VERSION.SDK_INT < 33)
-                Toast.makeText(context, R.string.help_copied, Toast.LENGTH_SHORT).show()
-        }
-    }
-    Heading(R.string.help_library)
+    Label(stringResource(R.string.help_build, version, when {
+        !BuildConfig.CLOUD_AVAILABLE -> "Offline only"
+        t.hasKey -> "Optional review with ${t.provider.company}"
+        else -> "On-device selection"
+    }))
+    Heading(R.string.help_using)
+    BodyCopy(stringResource(R.string.help_review))
+    BodyCopy(stringResource(R.string.help_edit))
+    BodyCopy(stringResource(R.string.help_limits, photoCount(MAX_SOURCE), photoCount(MAX_PHOTOS), MAX_PICKS))
+
+    HorizontalDivider()
+    Heading(R.string.help_privacy)
     BodyCopy(stringResource(R.string.help_photos))
     Link(stringResource(R.string.help_access)) {
         runCatching {
@@ -55,14 +53,29 @@ internal fun diagnosticCode(page: Step): String = "TRIP-" + page.name
         enabled = it
     }
     BodyCopy(stringResource(R.string.help_suggest_details), true)
-    if (enabled) ReminderSummary(t, help = true)
-    Heading(R.string.help_ai)
-    BodyCopy(stringResource(R.string.help_review))
-    BodyCopy("After picking on this phone, drag Album size or tap the count. Choose a style or open Fine-tune to see more people, scenery or candid moments. Worth another look shows photos you missed. Pins stay in every version. Compare with Show original, then keep or discard your changes. Undo reverses the last edit.")
-    if (BuildConfig.CLOUD_AVAILABLE) BodyCopy("Settings lets you add a session key for optional AI review. Only confirming a review sends previews and relative trip days to the chosen provider. Your account pays for each request.")
-    Heading(R.string.help_remember)
+    ReminderSummary(t, help = true)
+    if (BuildConfig.CLOUD_AVAILABLE) BodyCopy(stringResource(R.string.help_optional))
     BodyCopy(stringResource(R.string.help_local))
-    Heading(R.string.help_sharing)
     BodyCopy(stringResource(R.string.help_copies))
     BodyCopy(stringResource(R.string.help_delete))
+
+    HorizontalDivider()
+    Heading(R.string.help_troubleshooting)
+    val code = t.lastErrorCode
+    if (code.isEmpty()) BodyCopy(stringResource(R.string.help_no_error), true)
+    else {
+        Note(stringResource(R.string.help_last_error, code), stringResource(R.string.help_diagnostics))
+        Command(stringResource(R.string.help_copy)) {
+            (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                .setPrimaryClip(ClipData.newPlainText("Triptych", code))
+            if (android.os.Build.VERSION.SDK_INT < 33)
+                Toast.makeText(context, R.string.help_copied, Toast.LENGTH_SHORT).show()
+        }
+    }
+    BodyCopy(stringResource(R.string.help_support), true)
+    Link(stringResource(R.string.help_issues)) {
+        val issues = "https://github.com/rowesk/triptych-android/issues"
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, issues.toUri())) }
+            .onFailure { t.error = context.getString(R.string.help_issues_error, issues) }
+    }
 }

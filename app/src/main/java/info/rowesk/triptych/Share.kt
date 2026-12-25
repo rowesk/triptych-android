@@ -3,6 +3,8 @@ package info.rowesk.triptych
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.text.format.Formatter
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -30,11 +32,30 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.IOException
 
+internal data class SavedGallery(val uri: Uri, val name: String?, val folder: String?)
+
+private fun Context.savedGallery(uri: Uri): SavedGallery {
+    // The document picker may rename the file. Only report what the provider confirms.
+    val name = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null
+        }
+    }.getOrNull()
+    val folder = when (uri.authority) {
+        "com.android.externalstorage.documents" -> runCatching {
+            DocumentsContract.getDocumentId(uri).substringAfter(':').substringBeforeLast('/', "").ifBlank { null }
+        }.getOrNull()
+        "com.android.providers.downloads.documents" -> "Downloads"
+        else -> null
+    }
+    return SavedGallery(uri, name, folder)
+}
+
 class ShareState(private val app: Context) {
     internal var prepared by mutableStateOf<PreparedShare?>(null)
     internal var openChooser by mutableStateOf(false)
     internal var problem by mutableStateOf("")
-    internal var savedFile by mutableStateOf(false)
+    internal var savedFile by mutableStateOf<SavedGallery?>(null)
 
     init { reset() }
 
@@ -43,7 +64,7 @@ class ShareState(private val app: Context) {
         prepared = null
         openChooser = false
         problem = ""
-        savedFile = false
+        savedFile = null
         // File cleanup must outlive the screen and view model.
         CoroutineScope(Dispatchers.IO).launch {
             unused?.discard()
@@ -76,12 +97,14 @@ fun Trip.share(format: ShareFormat = ShareFormat.JPEG) {
         checkShare()
         val sources = copies.toSortedMap()
         val title = folder
+        val cover = coverIndex()
+        val focus = coverFocus
         progress = if (format == ShareFormat.GALLERY) "Preparing the offline gallery" else "Preparing photos"
         // If Back wins the race with the IO dispatcher returning, discard its finished files.
         var pending: PreparedShare? = null
         try {
             withContext(Dispatchers.IO) {
-                pending = app.prepareShare(format, title, sources) { ensureActive() }
+                pending = app.prepareShare(format, title, sources, coverIndex = cover, coverFocus = focus) { ensureActive() }
             }
             sharing.prepared = pending
             pending = null
@@ -99,14 +122,15 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
             sharing.openChooser = true
         } else {
             try {
-                withContext(Dispatchers.IO) {
+                val saved = withContext(Dispatchers.IO) {
                     val bytes = app.contentResolver.openOutputStream(destination, "wt")?.use { output ->
                         prepared.files.single().inputStream().use { it.copyTo(output) }
                     }
                     if (bytes != prepared.size) throw IOException()
+                    app.savedGallery(destination)
                 }
                 sharing.reset()
-                sharing.savedFile = true
+                sharing.savedFile = saved
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -123,10 +147,20 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
     val save = rememberLauncherForActivityResult(CreateDocument("text/html")) { uri ->
         if (uri != null && prepared?.format == ShareFormat.GALLERY) t.send(prepared, uri)
     }
-    Action("Share selected photos") { t.share() }
-    Action("Share an offline gallery", secondary = true) { t.share(ShareFormat.GALLERY) }
-    if (state.savedFile) Text("Gallery file saved.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-    BodyCopy("Share JPEG stills without the original metadata, or choose the full files. Other apps can reorder, compress or reject files.", true)
+    Action("Share ${photoCount(t.saved)}", secondary = true) { t.share() }
+    BodyCopy("Keep your order in one offline HTML file. Anyone with the file can see the title and photos.", true)
+    Action("Save gallery file", secondary = true) { t.share(ShareFormat.GALLERY) }
+    state.savedFile?.let { saved ->
+        val filename = saved.name ?: "Gallery file"
+        val destination = saved.folder?.let { " in $it" }.orEmpty()
+        Text("$filename saved$destination.", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        Link("Open gallery file") {
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(saved.uri, "text/html")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { context.startActivity(intent) }
+                .onFailure { t.error = "No app could open the gallery file. Try opening it in a browser." }
+        }
+    }
 
     if (prepared == null) return
     if (prepared.sources != t.copies) {
@@ -158,37 +192,45 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
         GalleryPreview(prepared.files.single()) { preview = false }
         return
     }
-    Dialog(onDismissRequest = { state.reset() }) {
+    Dialog(onDismissRequest = { if (original) t.share() else state.reset() }) {
         Surface(shape = Soft, color = Paper) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Label(if (gallery) "Offline gallery" else if (original) "Original files" else "JPEG copies")
-                Text("$quantity · ${Formatter.formatFileSize(context, prepared.size)}", fontWeight = Bold)
+                val summary = if (gallery) "1 HTML file · $quantity" else quantity
+                Text("$summary · ${Formatter.formatFileSize(context, prepared.size)}", fontWeight = Bold)
                 when (prepared.format) {
-                    ShareFormat.JPEG -> BodyCopy("These stills keep up to 2,048 pixels on the longest side. Triptych removes the original metadata and motion.")
+                    ShareFormat.JPEG -> BodyCopy("Triptych removes the original photo metadata, including location and camera details, and strips motion. JPEG stills keep up to 2,048 pixels on the longest side.")
                     ShareFormat.ORIGINAL -> Note("Include private details?",
                         "These full-size saved files may include exact GPS locations, dates, camera details and motion footage.")
                     ShareFormat.GALLERY -> {
-                        BodyCopy("This HTML file includes \"${t.folder}\" and JPEG stills up to 1,600 pixels without original metadata. The title could reveal a location.")
+                        BodyCopy("This HTML file includes \"${t.folder}\" and JPEG stills up to 1,600 pixels. It omits original metadata and motion. The title and filename could reveal a location.")
                         BodyCopy("Some apps block HTML or only show a static page. Open the file in a browser for full controls. This creates no public link.", true)
                         Action("Preview offline", secondary = true) { preview = true }
                     }
                 }
+                if (!gallery) BodyCopy("Other apps can reorder, compress or reject files.", true)
                 BodyCopy("People and places may still be recognisable. Recipients can keep or forward copies.", true)
                 if (state.problem.isNotEmpty()) Text(state.problem, Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
                 }, color = MaterialTheme.colorScheme.error)
-                Action(if (original) "Share with metadata" else "Choose an app") { t.send(prepared) }
-                if (gallery) {
-                    Action("Save gallery file", secondary = true) {
-                        try { save.launch("Triptych.html") }
-                        catch (_: Exception) { state.problem = "No file picker is available. Share the photos instead." }
+                when (prepared.format) {
+                    ShareFormat.JPEG -> {
+                        Action("Send JPEGs without photo metadata") { t.send(prepared) }
+                        Link("Review original files") { t.share(ShareFormat.ORIGINAL) }
                     }
-                }
-                if (original || gallery) {
-                    Action("Use JPEG copies instead", secondary = true) { t.share() }
-                } else {
-                    Link("Review original files") { t.share(ShareFormat.ORIGINAL) }
+                    ShareFormat.ORIGINAL -> {
+                        Action("Review JPEGs without photo metadata") { t.share() }
+                        Action("Send originals with location and camera details", secondary = true) { t.send(prepared) }
+                    }
+                    ShareFormat.GALLERY -> {
+                        BodyCopy("You can change the filename in the next step.", true)
+                        Action("Choose where to save") {
+                            try { save.launch(galleryFilename(t.folder)) }
+                            catch (_: Exception) { state.problem = "No file picker is available. Try another app." }
+                        }
+                        Action("Send gallery file", secondary = true) { t.send(prepared) }
+                    }
                 }
                 Link("Cancel") { state.reset() }
             }

@@ -54,7 +54,7 @@ private const val OUTING_GAP = 90 * 60_000L
 private class Shot(val candidate: Candidate, val signals: Signals, direction: Direction = Direction(),
                    previous: Set<String> = emptySet()) {
     val photo = candidate.photo
-    val day = photo.time.takeIf { it > 0 }?.localDate()
+    val day = photo.time.takeIf { photo.knownDate }?.localDate()
     val topic = if (candidate.light < 85 && signals.subject in setOf("streets","coast","landscape")) "evening" else signals.subject
     val role = when (topic) {
         "streets","landscape","coast","architecture","boats" -> "place"
@@ -293,7 +293,7 @@ internal suspend fun curatedAlbum(
         val adjacent = listOfNotNull(story.getOrNull(index-1), story.getOrNull(index+1))
         val swaps = alternatives[pick].orEmpty().filter {
             it.candidate.light in 20..235 && it.candidate.focus >= max(3.0,pick.candidate.focus*.4) &&
-                (it.nearest >= .82 || (it.day != null && abs(it.photo.time-pick.photo.time) <= 1_800_000 &&
+                (it.nearest >= .82 || (it.day != null && pick.day != null && abs(it.photo.time-pick.photo.time) <= 1_800_000 &&
                     (it.nearest >= .60 || (it.nearest >= .51 && it.topic != null && it.topic == pick.topic))) ||
                     (it.day == null && it.nearest >= .68))
         }.map {

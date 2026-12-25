@@ -11,12 +11,17 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
@@ -151,6 +156,11 @@ class SaveRecoveryTest {
         ui.runOnIdle { trip.relink(0, wrong.uri.toUri(), trip.saving.id) }
         finish()
         assertEquals(source.uri, trip.album.moments.single().pick.photo.uri)
+        assertEquals(0, trip.saving.mismatch)
+        ui.waitUntil(10_000) {
+            ui.onAllNodesWithText("This file doesn't match photo 1.", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("This file doesn't match photo 1.", substring = true).performScrollTo().assertIsDisplayed()
         val right = fixture(Color.GREEN)
         // Exercise the real control with a picker result supplied by the test.
         val picker = object : ActivityResultRegistryOwner {
@@ -172,9 +182,12 @@ class SaveRecoveryTest {
                 }
             }
         }
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Find original for photo 1").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Find original for photo 1").performScrollTo().performClick()
         finish()
         assertEquals(right.uri, trip.album.moments.single().pick.photo.uri)
+        assertNull(trip.saving.mismatch)
+        ui.waitUntil(10_000) { ui.onAllNodesWithText("Retry photo 1").fetchSemanticsNodes().isNotEmpty() }
         ui.onNodeWithText("Retry photo 1").performScrollTo().performClick()
         finish()
         assertTrue(trip.error, trip.readyToShare)
@@ -229,13 +242,18 @@ class SaveRecoveryTest {
         prepare(fixture(Color.BLUE))
         ui.runOnIdle { trip.save() }
         finish()
-        ui.onNodeWithText("Share selected photos").performScrollTo().performClick()
+        ui.onNodeWithText("Share 1 photo").performScrollTo().performClick()
         finish()
         assertEquals(ShareFormat.JPEG, trip.sharing.prepared?.format)
         ui.onNodeWithText("Review original files").performScrollTo().performClick()
         finish()
         assertEquals(ShareFormat.ORIGINAL, trip.sharing.prepared?.format)
-        ui.onNodeWithText("Share with metadata").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Send originals with location and camera details").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Review JPEGs without photo metadata").performScrollTo().performClick()
+        finish()
+        assertEquals(ShareFormat.JPEG, trip.sharing.prepared?.format)
+        assertFalse(trip.sharing.openChooser)
+        ui.onNodeWithText("Send JPEGs without photo metadata").performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("Cancel").performScrollTo().performClick()
         deleteFixture(trip.copies.getValue(0).toUri())
         ui.runOnIdle { trip.share() }
@@ -248,7 +266,7 @@ class SaveRecoveryTest {
         prepare(fixture(Color.BLUE))
         ui.runOnIdle { trip.save() }
         finish()
-        ui.onNodeWithText("Share an offline gallery").performScrollTo().performClick()
+        ui.onNodeWithText("Save gallery file").performScrollTo().performClick()
         finish()
         assertEquals(ShareFormat.GALLERY, trip.sharing.prepared?.format)
         ui.onNodeWithText("Preview offline").performScrollTo().performClick()
@@ -258,5 +276,123 @@ class SaveRecoveryTest {
             assertNull(trip.sharing.prepared)
             assertFalse(trip.sharing.openChooser)
         }
+    }
+
+    @Test fun correctedNameAndCollisionSuffixMatchTheWrittenPath() {
+        prepare(fixture(Color.BLUE))
+        ui.runOnIdle { trip.save() }
+        finish()
+        ui.runOnIdle {
+            trip.editAsNew(rename = true)
+            trip.name = "$albumName/:"
+        }
+        ui.onNodeWithText("Remove / and : from the name.").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Use “$albumName”").performScrollTo().performClick()
+        ui.runOnIdle { trip.back() }
+        assertEquals(albumName, trip.name)
+        ui.runOnIdle { trip.go(Step.NAME) }
+        ui.waitUntil(10_000) {
+            ui.onAllNodes(hasText("Save 1 copy") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        val destination = "$ALBUM_ROOT$albumName (2)"
+        ui.onNodeWithText(destination).performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Save 1 copy").performScrollTo().performClick()
+        finish()
+        val copy = trip.copies.getValue(0).toUri()
+        resolver.query(copy, arrayOf(Media.RELATIVE_PATH), null, null, null)!!.use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("$destination/", cursor.getString(0))
+        }
+        ui.onNodeWithText("$albumName (2)").assertIsDisplayed()
+    }
+
+    @Test fun readingFailsForAllThenOneOriginalComesBack() {
+        val first = fixture(Color.BLUE)
+        val second = fixture(Color.GREEN)
+        val bytes = files.first().readBytes()
+        assertTrue(files.all { it.exists() })
+        prepare(first, second)
+        files.forEach { assertTrue(it.delete()) }
+        assertFalse(resolver.canReadAny(listOf(first, second)))
+        // Force a fresh access check with the same originals.
+        ui.runOnIdle { trip.go(Step.RESULTS) }
+        ui.runOnIdle { trip.go(Step.NAME) }
+        ui.waitUntil(10_000) {
+            ui.onAllNodesWithText("Restore photo access").fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Save 2 copies").assertDoesNotExist()
+        assertFalse(trip.saving.started)
+        files.first().writeBytes(bytes)
+        assertTrue(resolver.canReadAny(listOf(second, first)))
+        ui.onNodeWithText("Check again").performScrollTo().performClick()
+        ui.waitUntil(10_000) {
+            ui.onAllNodes(hasText("Save 2 copies") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithText("Save 2 copies").performScrollTo().assertIsEnabled().performClick()
+        finish()
+        assertEquals(albumName, trip.folder)
+        assertFalse(trip.readyToShare)
+        assertEquals(setOf(0), trip.copies.keys)
+        val firstCopy = trip.copies[0]
+        val replacement = fixture(Color.GREEN)
+        ui.runOnIdle { trip.relink(1, replacement.uri.toUri(), trip.saving.id) }
+        finish()
+        ui.runOnIdle { trip.save() }
+        finish()
+        assertTrue(trip.readyToShare)
+        assertEquals(firstCopy, trip.copies[0])
+    }
+
+    @Test fun verificationKeepsExpandedFilesAndReturnsToTheSamePhoto() {
+        prepare(fixture(Color.BLUE), fixture(Color.RED))
+        ui.runOnIdle { trip.save() }
+        finish()
+        ui.onNodeWithText(albumName).assertIsDisplayed()
+        ui.onNodeWithText("Album details").performScrollTo().performClick()
+        ui.onNodeWithText("Show saved files").performScrollTo().performClick()
+        ui.onNodeWithText("View saved photo 2").performScrollTo().assertIsDisplayed()
+        ui.runOnIdle {
+            trip.saving.returnFile = 1
+            trip.onResume()
+        }
+        finish()
+        ui.onNodeWithText("Copy filename for photo 2").performScrollTo().assertIsDisplayed()
+        assertTrue(trip.saving.detailsOpen && trip.saving.filesOpen)
+    }
+
+    @Test fun galleryUsesTheFolderNameAndReportsTheNameChosenInThePicker() {
+        prepare(fixture(Color.BLUE))
+        ui.runOnIdle { trip.save() }
+        finish()
+        val file = File.createTempFile("chosen-", ".html", context.cacheDir.resolve("shared")).also { files.add(it) }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+        val picker = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
+                    input: I, options: ActivityOptionsCompat?) {
+                    check(contract is CreateDocument)
+                    assertEquals("$albumName.html", input)
+                    dispatchResult(requestCode, uri)
+                }
+            }
+        }
+        val current = trip
+        ui.runOnIdle {
+            ui.activity.setContent {
+                Theme {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) { ShareActions(current) }
+                    }
+                }
+            }
+        }
+        ui.onNodeWithText("Save gallery file").performScrollTo().performClick()
+        finish()
+        ui.onNodeWithText("Choose where to save").performScrollTo().performClick()
+        finish()
+        ui.onNodeWithText("${file.name} saved.").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Open gallery file").performScrollTo().assertIsDisplayed()
+        assertTrue(file.readText().contains("data:image/jpeg;base64,"))
+        assertFalse(trip.sharing.openChooser)
     }
 }

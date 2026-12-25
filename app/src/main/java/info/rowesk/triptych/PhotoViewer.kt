@@ -10,7 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -110,8 +110,9 @@ private class Viewport(size: IntSize, bitmap: IntSize) {
         var size by remember { mutableStateOf(IntSize.Zero) }
         val view = remember(bitmap, size) { bitmap?.let { Viewport(size, IntSize(it.width, it.height)) } }
         val locale = LocalConfiguration.current.locales[0]
-        val formatter = remember(locale) { NumberFormat.getPercentInstance(locale) }
-        val percent = formatter.format(view?.zoom ?: 1f)
+        val formatter = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 } }
+        val zoom = view?.zoom ?: 1f
+        val zoomLabel = if (zoom == 1f) stringResource(R.string.viewer_fit) else "${formatter.format(zoom)}×"
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()
             .semantics { paneTitle = alt },
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -128,7 +129,7 @@ private class Viewport(size: IntSize, bitmap: IntSize) {
                             .semantics { liveRegion = LiveRegionMode.Polite },
                         color = Color.White, textAlign = TextAlign.Center
                     )
-                    else -> ZoomImage(bitmap, alt, view, percent)
+                    else -> ZoomImage(bitmap, alt, view, zoomLabel)
                 }
             }
             if (bitmap != null && (preview || maxOf(bitmap.width, bitmap.height) < 1024)) {
@@ -136,23 +137,21 @@ private class Viewport(size: IntSize, bitmap: IntSize) {
                     bitmap.width, bitmap.height), Modifier.padding(horizontal = 8.dp),
                     color = Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
             }
-            ViewerControls(view, percent, close)
+            ViewerControls(view, zoomLabel, close)
         }
     }
 }
 
-@Composable private fun ZoomImage(bitmap: Bitmap, alt: String, view: Viewport, percent: String) {
+@Composable private fun ZoomImage(bitmap: Bitmap, alt: String, view: Viewport, zoomLabel: String) {
     val moves = view.actions(stringResource(R.string.viewer_left), stringResource(R.string.viewer_right),
         stringResource(R.string.viewer_up), stringResource(R.string.viewer_down))
-    var focused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()
-        .then(if (focused) Modifier.border(2.dp, Color.White) else Modifier)
+        .focusRing()
         .semantics {
             contentDescription = alt
-            stateDescription = percent
+            stateDescription = zoomLabel
             customActions = moves
         }
-        .onFocusChanged { focused = it.isFocused }
         .onKeyEvent {
             if (it.type != KeyEventType.KeyDown) false else when (it.key) {
                 Key.DirectionLeft -> view.pan(1, 0)
@@ -181,13 +180,13 @@ private class Viewport(size: IntSize, bitmap: IntSize) {
     }
 }
 
-@Composable private fun ViewerControls(view: Viewport?, percent: String, close: () -> Unit) {
+@Composable private fun ViewerControls(view: Viewport?, zoomLabel: String, close: () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().background(Color(0xff181a1a)), contentAlignment = Alignment.Center) {
         val room = maxWidth >= 192.dp + 56.dp * LocalDensity.current.fontScale
         Row(Modifier.widthIn(max = 460.dp).fillMaxWidth().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             ViewerButton(R.string.viewer_zoom_out, view != null && view.zoom > 1f) { view?.transform(1 / 1.5f) }
-            if (room && view != null) Text(percent, color = Color.White, style = MaterialTheme.typography.bodyMedium,
+            if (room && view != null) Text(zoomLabel, color = Color.White, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             ViewerButton(R.string.viewer_zoom_in, view != null && view.zoom < MAX_ZOOM) { view?.transform(1.5f) }
             ViewerButton(R.string.viewer_reset, view != null && view.zoom > 1f) { view?.reset() }
@@ -198,7 +197,7 @@ private class Viewport(size: IntSize, bitmap: IntSize) {
 
 @Composable private fun ViewerButton(label: Int, enabled: Boolean, click: () -> Unit) {
     val description = stringResource(label)
-    IconButton(click, Modifier.size(48.dp).semantics { contentDescription = description },
+    IconButton(click, Modifier.size(48.dp).focusRing(CircleShape).semantics { contentDescription = description },
         enabled = enabled, colors = IconButtonDefaults.iconButtonColors(
             contentColor = Color.White, disabledContentColor = Color(0xff838a87)
         )) {

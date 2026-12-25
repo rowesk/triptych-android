@@ -1,42 +1,83 @@
 package info.rowesk.triptych
 
 import android.net.Uri
+import android.os.CancellationSignal
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.*
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 
+internal inline fun <T> traceFinder(name: String, block: () -> T): T {
+    android.os.Trace.beginSection(name)
+    return try { block() } finally { android.os.Trace.endSection() }
+}
+
 private const val WARN_ABOVE = 500
+
+internal fun ImportState.directForSearch() = direct.filterNot { it.uri in omittedDirect }
+
+// URI overlap counts once. A picker alias for the same file can only be
+// recognised by content after scanning, like any other duplicate.
+internal fun extraPhotos(
+    direct: List<Photo>, matchedDates: Map<String, LocalDate>, periods: Set<PeriodChoice>
+) = direct.filter { photo ->
+    val day = matchedDates[photo.uri]
+    day == null || (periods.isNotEmpty() && periods.none { day in it.from..it.through })
+}
 
 suspend fun Trip.countDates() {
     val state = imports
-    val (first, last) = from to through
-    if (state.range != (first to last)) state.periods = emptySet()
-    state.range = first to last
+    val bounds = from to through
+    if (state.range != bounds) state.periods = emptySet()
+    state.range = bounds
     state.stats = null
     state.countError = ""
     state.counted = 0
+    val direct = state.direct
     try {
+        val matchedDates = mutableMapOf<String, LocalDate>()
         val stats = withContext(Dispatchers.IO) {
+            val picked = direct.mapTo(hashSetOf()) { it.uri }
             val activity = DateActivity()
             var count = 0
-            resolver.visitTrip(first, last) { page ->
-                ensureActive()
-                page.forEach(activity::add)
-                count += page.size
-                state.counted = count
+            suspendCancellableCoroutine<DateStats> { result ->
+                val signal = CancellationSignal()
+                result.invokeOnCancellation { signal.cancel() }
+                try {
+                    val summary = traceFinder("Triptych count MediaStore dates") {
+                        resolver.visitTrip(bounds.first, bounds.second, signal) { page ->
+                            ensureActive()
+                            for (photo in page) {
+                                activity.add(photo)
+                                if (photo.uri in picked) matchedDates[photo.uri] = photo.time.localDate()
+                            }
+                            count += page.size
+                            if (isActive && state.range == bounds) state.counted = count
+                        }
+                        ensureActive()
+                        activity.summary(resolver.earliestDate(signal))
+                    }
+                    result.resume(summary)
+                } catch (failure: Exception) {
+                    result.resumeWithException(failure)
+                }
             }
-            activity.summary(resolver.earliestDate())
         }
-        if (state.range == (first to last)) {
+        currentCoroutineContext().ensureActive()
+        if (state.range == bounds && (from to through) == bounds) {
             val chosen = state.periods.map { it.from to it.through }.toSet()
             state.periods = stats.periods.filter { (it.from to it.through) in chosen }.toSet()
+            state.matchedDates = matchedDates
             state.stats = stats
         }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        state.countError = "Could not count photos. Check photo access or choose directly."
+        currentCoroutineContext().ensureActive()
+        if (state.range == bounds && (from to through) == bounds)
+            state.countError = "Could not count photos. Check photo access or choose directly."
     }
 }
 
@@ -81,8 +122,28 @@ fun Trip.pick(uris: List<Uri>) {
             }
             val direct = imports.direct.filterNot { it.uri in replacements } + fresh
             val measured = imports.measured.filterNot { it.photo.uri in replacements }
-            prepare(retained + fresh, direct, measured, picker = true)
+            prepare(retained + fresh, direct, measured, picker = true, full = imports.full)
         }
+    }
+}
+
+fun Trip.retryUnreadable(photo: Photo) = repairSource(photo, null)
+
+fun Trip.replaceUnreadable(photo: Photo, replacement: Uri) = repairSource(photo, replacement)
+
+private fun Trip.repairSource(photo: Photo, replacement: Uri?) {
+    if (photo !in imports.unreadable) return
+    work("Checking this photo", true) {
+        val next = withContext(Dispatchers.IO) {
+            val source = replacement?.let { resolver.picked(it) } ?: photo
+            if (source.uri != photo.uri && imports.sources.any { it.uri == source.uri })
+                throw ReviewError("That photo is already in this search. Choose another.")
+            source
+        }
+        val sources = imports.sources.map { if (it.uri == photo.uri) next else it }
+        val direct = if (replacement == null) imports.direct
+            else imports.direct.filterNot { it.uri == photo.uri } + next
+        prepare(sources, direct, imports.measured, fromPicker, imports.full, required = next.uri)
     }
 }
 
@@ -93,7 +154,7 @@ fun Trip.find() {
     work("Counting accessible photos", true) {
         if (last < first) throw ReviewError("Choose an end date on or after the start.")
         val ranges = periods.map { it.from to it.through }.ifEmpty { listOf(first to last) }
-        val direct = imports.direct.mapTo(hashSetOf()) { it.uri }
+        val direct = imports.directForSearch().mapTo(hashSetOf()) { it.uri }
         val results = mutableListOf<Photo>()
         var matches = 0
         val total = withContext(Dispatchers.IO) {
@@ -132,9 +193,10 @@ fun Trip.find() {
 }
 
 private suspend fun Trip.prepareDates(matches: List<Photo>) {
-    val all = (imports.direct + matches).distinctBy { it.uri }
+    val direct = imports.directForSearch()
+    val all = (direct + matches).distinctBy { it.uri }
     checkCount(all.size)
-    prepare(all, imports.direct, emptyList(), picker = false)
+    prepare(all, direct, emptyList(), picker = false)
 }
 
 private suspend fun Trip.discoverPlaces(results: List<Photo>) {
@@ -165,7 +227,7 @@ private suspend fun Trip.discoverPlaces(results: List<Photo>) {
 
 val Trip.untagged: List<Photo> get() = batch.filterNot { it in tags }
 
-private fun Trip.placeMatches(): List<Photo> {
+internal fun Trip.placeMatches(): List<Photo> {
     val ids = imports.places.flatMapTo(hashSetOf()) { imports.members[it.geo].orEmpty() }
     return batch.filter { photo ->
         if (photo in tags) photo.uri in ids else includeUnknown || photo.uri in imports.unknown
@@ -206,8 +268,8 @@ fun Trip.pin(photo: Photo) {
     if (uri in excluded) return
     val pinned = if (uri in imports.pins) imports.pins - uri
         else imports.pins.filterNot { imports.digests[it] == digest }.toSet() + uri
-    if (pinned.size > MAX_PHOTOS) {
-        error = "Unpin another photo first. The shortlist holds $MAX_PHOTOS previews."
+    if (pinned.size > MAX_PICKS) {
+        error = "Unpin another photo first. An album holds up to $MAX_PICKS photos."
         return
     }
     work("Updating the shortlist", true) {
@@ -224,11 +286,8 @@ fun Trip.fullReview(enable: Boolean) {
 
 fun Trip.assignDay(photo: Photo, date: LocalDate) {
     val time = date.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    if (time <= 0) {
-        error = "Choose a date after 1 January 1970."
-        return
-    }
-    fun dated(p: Photo) = if (p.uri == photo.uri) p.copy(time = time) else p
+    if (photo.captureTime != null) return
+    fun dated(p: Photo) = if (p.uri == photo.uri) p.copy(time = time, dateSource = DateSource.TRIP_DAY) else p
     work("Updating the photo date", true) {
         prepare(imports.sources.map(::dated), imports.direct.map(::dated),
             imports.measured.map { it.copy(photo = dated(it.photo)) }, fromPicker, imports.full, rescan = false)
@@ -238,7 +297,7 @@ fun Trip.assignDay(photo: Photo, date: LocalDate) {
 internal suspend fun Trip.tick(action: String, index: Int, total: Int) {
     currentCoroutineContext().ensureActive()
     if (index % 10 == 0 || index + 1 == total) {
-        withContext(Dispatchers.Main.immediate) { progress = "$action ${index + 1} of $total" }
+        withContext(Dispatchers.Main.immediate) { updateProgress(action, index + 1, total) }
     }
 }
 
@@ -249,7 +308,7 @@ private data class Prepared(
 
 private suspend fun Trip.prepare(
     photos: List<Photo>, direct: List<Photo>, cached: List<Candidate>, picker: Boolean,
-    full: Boolean = false, pins: Set<String> = imports.pins, rescan: Boolean = true
+    full: Boolean = false, pins: Set<String> = imports.pins, rescan: Boolean = true, required: String? = null
 ) = stagePreviews {
     checkCount(photos.size)
     val oldDigests = imports.digests
@@ -258,7 +317,7 @@ private suspend fun Trip.prepare(
         val readings = cached.associateByTo(linkedMapOf()) { it.photo.uri }
         val reuse = readings.keys.toSet()
         if (rescan) {
-            val missing = photos.filterNot { it.uri in reuse }
+            val missing = photos.filter { it.uri !in reuse && (required == null || it.uri == required) }
             missing.forEachIndexed { i, photo ->
                 tick("Checking", i, missing.size)
                 runCatching { resolver.measure(photo) }.getOrNull()?.let { readings[photo.uri] = it }
@@ -271,7 +330,7 @@ private suspend fun Trip.prepare(
         // Failed full-resolution reads never take a slot from a readable alternative.
         do {
             ensureActive()
-            choice = selectPhotos(readings.values.toList(), pins)
+            choice = imports.selectForPreviews(readings.values.toList(), pins)
             targets = if (full) choice.eligible else choice.keep
             val missing = targets.filterNot { it.photo.uri in ready }
             for ((i, item) in missing.withIndex()) {
@@ -279,7 +338,7 @@ private suspend fun Trip.prepare(
                 val photo = item.photo
                 val uri = photo.uri
                 val old = previous[uri]
-                if (old != null && uri in reuse && photo.time == old.photo.time) {
+                if (old != null && uri in reuse && photo == old.photo) {
                     ready[uri] = old
                     continue
                 }
@@ -297,6 +356,9 @@ private suspend fun Trip.prepare(
                 ready[uri] = preview
             }
         } while (targets.any { it.photo.uri !in ready })
+        if (required != null && (required !in readings ||
+                (required !in ready && runCatching { resolver.jpeg(readings.getValue(required).photo, 512, 82) }.isFailure)))
+            throw ReviewError("Triptych still can’t read this photo. Your previous search is unchanged.")
         if (targets.isEmpty()) throw ReviewError("Could not read any photos. Check access or download the originals.")
         for ((uri, item) in readings) {
             if (oldDigests[uri]?.let { it != item.digest } == true) changed += uri
@@ -305,9 +367,14 @@ private suspend fun Trip.prepare(
         val omissions = exclusions(versions, excluded + changed, imports.blocked)
         Prepared(readings.values.toList(), choice, targets.map { ready.getValue(it.photo.uri) }, changed, omissions)
     }
+    if (rescan) {
+        imports.approvalChange = null
+        imports.approvalGroup = ViewGroup.PREVIEWS
+        imports.omittedDirect = emptySet()
+    }
     imports.update(photos, direct, prepared.measured, prepared.selection, full)
     imports.changed = prepared.changed
-    imports.pins = pins - prepared.omissions.uris
+    imports.pins = (pins - prepared.omissions.uris).intersect(imports.digests.keys)
     imports.blocked = prepared.omissions.digests
     excluded = prepared.omissions.uris
     originalCount = photos.size

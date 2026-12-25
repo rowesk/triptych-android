@@ -35,7 +35,13 @@ internal fun groupPlaces(tags: Map<Photo, Geo>): Pair<List<Area>, Map<Geo, Set<S
     for ((photo, point) in tags) {
         for (centre in nearby(point)) members.getValue(centre).add(photo.uri)
     }
-    val areas = covers.map { (geo, cover) -> Area(geo, cover, members.getValue(geo).size) }
+    val photos = tags.keys.associateBy { it.uri }
+    val areas = covers.map { (geo, cover) ->
+        val ordered = members.getValue(geo).map { photos.getValue(it) }.sortedWith(photoOrder)
+        val frames = if (ordered.size <= 3) ordered
+            else listOf(ordered.first(), ordered[ordered.size / 2], ordered.last())
+        Area(geo, cover, ordered.size, frames)
+    }
         .sortedByDescending { it.count }
     return areas to members
 }

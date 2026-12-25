@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import androidx.core.net.toUri
 import androidx.core.graphics.scale
 import androidx.core.graphics.get
@@ -34,7 +35,7 @@ private val privateName = Regex(
 // Read bounded pages in a stable order. A missing or deleted row between pages
 // cannot shift the next page back over an already visited row.
 internal fun ContentResolver.visitTrip(
-    from: LocalDate, through: LocalDate, onPage: (List<Photo>) -> Unit
+    from: LocalDate, through: LocalDate, signal: CancellationSignal? = null, onPage: (List<Photo>) -> Unit
 ) {
     require(!from.isAfter(through))
     val first = from.start()
@@ -51,7 +52,7 @@ internal fun ContentResolver.visitTrip(
             putInt(ContentResolver.QUERY_ARG_LIMIT, PAGE)
         }
         val page = ArrayList<Photo>(PAGE)
-        query(images, arrayOf(id, taken, displayName), options, null)?.use { cursor ->
+        query(images, arrayOf(id, taken, displayName), options, signal)?.use { cursor ->
             while (page.size < PAGE && cursor.moveToNext()) {
                 val row = cursor.getLong(0)
                 val time = cursor.getLong(1)
@@ -59,7 +60,7 @@ internal fun ContentResolver.visitTrip(
                 after = time
                 lastId = row
                 page.add(Photo(ContentUris.withAppendedId(images, row).toString(), time,
-                    privateName.containsMatchIn(cursor.getString(2).orEmpty())))
+                    privateName.containsMatchIn(cursor.getString(2).orEmpty()), DateSource.CAPTURE))
             }
         } ?: throw IOException()
         if (page.isNotEmpty()) onPage(page)
@@ -67,14 +68,14 @@ internal fun ContentResolver.visitTrip(
     }
 }
 
-internal fun ContentResolver.earliestDate(): LocalDate? {
+internal fun ContentResolver.earliestDate(signal: CancellationSignal? = null): LocalDate? {
     val options = Bundle().apply {
-        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "$taken > 0 AND ($path IS NULL OR $path NOT LIKE ?)")
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "$taken IS NOT NULL AND ($path IS NULL OR $path NOT LIKE ?)")
         putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("Pictures/Triptych/%"))
         putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "$taken ASC")
         putInt(ContentResolver.QUERY_ARG_LIMIT, 1)
     }
-    return query(images, arrayOf(taken), options, null)?.use {
+    return query(images, arrayOf(taken), options, signal)?.use {
         if (it.moveToFirst()) it.getLong(0).localDate() else null
     }
 }
@@ -87,24 +88,28 @@ fun ContentResolver.picked(uri: Uri): Photo {
     var hint = false
     val time = runCatching {
         query(uri, arrayOf(taken, displayName), null, null, null)?.use {
-            if (!it.moveToFirst()) return@use 0L
+            if (!it.moveToFirst()) return@use null
             hint = privateName.containsMatchIn(it.getString(1).orEmpty())
-            it.getLong(0)
+            if (it.isNull(0)) null else it.getLong(0)
         }
-    }.getOrNull() ?: 0L
+    }.getOrNull()
     // A picker or an older media index can omit a date that exists in the file.
-    val capture = time.takeIf { it > 0 } ?: runCatching {
+    val capture = time ?: runCatching {
         openInputStream(uri)?.use { input ->
             val exif = ExifInterface(input)
             val date = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) ?: return@use null
-            val zone = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
-                ?.let { runCatching { ZoneOffset.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
-            val format = java.time.format.DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss",java.util.Locale.ROOT)
-                .withResolverStyle(java.time.format.ResolverStyle.STRICT)
-            LocalDateTime.parse(date,format).atZone(zone).toInstant().toEpochMilli()
+            parseCaptureTime(date, exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL))
         }
-    }.getOrNull() ?: 0L
-    return Photo(uri.toString(),capture,hint)
+    }.getOrNull()
+    return if (capture == null) Photo(uri.toString(), 0L, hint)
+        else Photo(uri.toString(), capture, hint, DateSource.CAPTURE)
+}
+
+internal fun parseCaptureTime(date: String, offset: String?): Long {
+    val zone = offset?.let { runCatching { ZoneOffset.of(it) }.getOrNull() } ?: ZoneId.systemDefault()
+    val format = java.time.format.DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss", java.util.Locale.ROOT)
+        .withResolverStyle(java.time.format.ResolverStyle.STRICT)
+    return LocalDateTime.parse(date, format).atZone(zone).toInstant().toEpochMilli()
 }
 
 fun ContentResolver.coordinates(photo: Photo): Geo? = runCatching { readLocation(photo) }.getOrNull()

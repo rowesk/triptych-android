@@ -2,12 +2,13 @@
     <string name="ui_brand" translatable="false">Triptych</string>
     <string name="ui_unavailable">Unavailable</string>
     <string name="ui_missing_photo">%1$s, unavailable</string>
+    <string name="viewer_fit">Fit</string>
     <string name="viewer_photo">Enlarged photo</string>
     <string name="viewer_loading">Opening photo</string>
     <string name="viewer_failed">Can’t open this photo. Check that it’s still on your phone and that Triptych can read it.</string>
     <string name="viewer_preview_failed">Can’t open this preview. Prepare the previews again.</string>
-    <string name="viewer_low_resolution">Low resolution · %1$d × %2$d px</string>
-    <string name="viewer_preview">Upload preview · %1$d × %2$d px</string>
+    <string name="viewer_low_resolution">Small original · %1$d × %2$d px</string>
+    <string name="viewer_preview">Preview on this phone · %1$d × %2$d px</string>
     <string name="viewer_zoom_in">Zoom in</string>
     <string name="viewer_zoom_out">Zoom out</string>
     <string name="viewer_reset">Fit whole photo</string>

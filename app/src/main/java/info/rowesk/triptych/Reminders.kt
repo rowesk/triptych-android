@@ -9,6 +9,8 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
@@ -65,8 +67,10 @@ internal object Reminders {
     // The alarm checks permissions only. It never queries MediaStore or opens a project.
     fun current(context: Context): Reminder? {
         val reminder = read(context) ?: return null
-        if (suggestionsEnabled(context) && context.photoScope() != PhotoScope.NONE && context.canNotify() &&
-            LocalDateTime.now() < reminder.at.plusDays(1)) return reminder
+        val now = LocalDateTime.now()
+        val relevant = if (reminder.delivered) now < reminder.at.plusDays(1)
+            else reminder.valid(now) || reminder.due(now)
+        if (relevant && context.photoScope() != PhotoScope.NONE && context.canNotify()) return reminder
         cancel(context)
         return null
     }
@@ -77,7 +81,7 @@ internal object Reminders {
     }
 
     fun schedule(context: Context, reminder: Reminder) = with(context) {
-        require(reminder.valid(LocalDateTime.now()) && suggestionsEnabled(this) && photoScope() != PhotoScope.NONE)
+        require(reminder.valid(LocalDateTime.now()) && photoScope() != PhotoScope.NONE)
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.reminder_channel),
             NotificationManager.IMPORTANCE_LOW))
         check(canNotify())
@@ -164,7 +168,11 @@ class ReminderReceiver : BroadcastReceiver() {
 @Composable internal fun ReminderSummary(t: Trip, help: Boolean = false) {
     val context = LocalContext.current
     val reminder = rememberReminder() ?: return
-    if (!help && !reminder.delivered) return
+    if (!reminder.delivered) {
+        Details(reminder)
+        ReminderPicker(t, reminder.from, reminder.through, reminder)
+        return
+    }
     Details(reminder)
     if (help) return
     if (t.hasImport) {
@@ -180,40 +188,89 @@ class ReminderReceiver : BroadcastReceiver() {
 }
 
 @Composable internal fun ReminderControls(t: Trip) {
-    val context = LocalContext.current
-    if (!suggestionsEnabled(context)) return
     val reminder = rememberReminder()
+    reminder?.let { Details(it) }
+    ReminderPicker(t, t.from, t.through, reminder)
+}
+
+@Composable private fun ReminderPicker(t: Trip, from: LocalDate, through: LocalDate, reminder: Reminder?) {
+    val context = LocalContext.current
     var calendar by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf<String?>(null) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    var chosenFrom by rememberSaveable { mutableLongStateOf(0L) }
+    var chosenThrough by rememberSaveable { mutableLongStateOf(0L) }
     var blocked by rememberSaveable { mutableStateOf(false) }
     fun schedule() {
         val time = pending?.let { LocalDateTime.parse(it) } ?: return
-        pending = null
+        val choice = Reminder(LocalDate.ofEpochDay(chosenFrom), LocalDate.ofEpochDay(chosenThrough), time)
+        if (!choice.valid(LocalDateTime.now())) {
+            blocked = true
+            return
+        }
         if (!context.canNotify()) { blocked = true; return }
-        runCatching { Reminders.schedule(context, Reminder(t.from, t.through, time)) }
+        runCatching { Reminders.schedule(context, choice) }
             .onFailure { t.error = context.getString(R.string.reminder_error) }
+        pending = null
+        blocked = false
     }
     val permission = rememberLauncherForActivityResult(RequestPermission()) { schedule() }
-    reminder?.let { Details(it) }
-    BodyCopy(stringResource(R.string.reminder_explain), true)
     Link(stringResource(if (reminder == null) R.string.reminder_choose else R.string.reminder_change)) {
+        pending = null
         blocked = false
         calendar = true
     }
-    if (blocked) {
-        BodyCopy(stringResource(R.string.reminder_blocked))
-        Link(stringResource(R.string.reminder_settings)) {
-            runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
-                .onFailure { t.error = context.getString(R.string.help_settings_error) }
+    if (blocked && pending != null) {
+        var allowed by remember { mutableStateOf(context.canNotify()) }
+        var now by remember { mutableStateOf(LocalDateTime.now()) }
+        DisposableEffect(context) {
+            val lifecycle = (context as? LifecycleOwner)?.lifecycle
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    allowed = context.canNotify()
+                    now = LocalDateTime.now()
+                }
+            }
+            lifecycle?.addObserver(observer)
+            onDispose { lifecycle?.removeObserver(observer) }
         }
+        val at = LocalDateTime.parse(pending)
+        val expired = at <= now
+        val date = if (at.toLocalDate() == now.toLocalDate()) "today" else at.toLocalDate().displayDate()
+        val time = DateFormat.getTimeFormat(context).format(Date.from(at.atZone(ZoneId.systemDefault()).toInstant()))
+        fun close() { blocked = false; pending = null }
+        AlertDialog(onDismissRequest = ::close,
+            title = { Text(when {
+                expired -> "That reminder time has passed"
+                allowed -> "Notifications allowed"
+                else -> "Allow notifications?"
+            }) },
+            text = {
+                Text(when {
+                    expired -> "Choose another time. Triptych didn’t schedule this reminder."
+                    allowed -> "Set a reminder for $date at $time?"
+                    else -> stringResource(R.string.reminder_blocked)
+                })
+            },
+            confirmButton = {
+                when {
+                    expired -> Link("Choose another time") { close(); calendar = true }
+                    allowed -> Link("Set reminder") { schedule() }
+                    else -> Link(stringResource(R.string.reminder_settings)) {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                            .onFailure { t.error = context.getString(R.string.help_settings_error) }
+                    }
+                }
+            },
+            dismissButton = { Link(stringResource(android.R.string.cancel), ::close) })
     }
     if (calendar) DisposableEffect(context) {
-        val date = reminder?.at?.toLocalDate() ?: LocalDate.now()
+        val date = maxOf(reminder?.at?.toLocalDate() ?: LocalDate.now(), LocalDate.now())
         val dialog = DatePickerDialog(context, { _, y, m, d ->
             day = LocalDate.of(y, m + 1, d).toString()
         }, date.year, date.monthValue - 1, date.dayOfMonth)
+        dialog.setMessage(context.getString(R.string.reminder_explain))
         dialog.datePicker.minDate = System.currentTimeMillis()
         dialog.setOnDismissListener { calendar = false }
         dialog.show()
@@ -223,9 +280,11 @@ class ReminderReceiver : BroadcastReceiver() {
         DisposableEffect(date, context) {
             val dialog = TimePickerDialog(context, { _, h, m ->
                 val choice = LocalDate.parse(date).atTime(h, m)
-                if (!Reminder(t.from, t.through, choice).valid(LocalDateTime.now()))
+                if (!Reminder(from, through, choice).valid(LocalDateTime.now()))
                     t.error = context.getString(R.string.reminder_invalid)
                 else {
+                    chosenFrom = from.toEpochDay()
+                    chosenThrough = through.toEpochDay()
                     pending = choice.toString()
                     if (Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(POST_NOTIFICATIONS) != PERMISSION_GRANTED)
                         permission.launch(POST_NOTIFICATIONS)

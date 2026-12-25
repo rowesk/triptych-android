@@ -32,7 +32,7 @@ internal fun Trip.writePool(state: Refinement) {
     val rows = JSONArray()
     for (c in state.candidates) {
         rows.put(JSONArray().put(c.photo.uri).put(c.photo.time).put(c.hash).put(c.light)
-            .put(c.focus).put(c.digest).put(c.pixels))
+            .put(c.focus).put(c.digest).put(c.pixels).put(c.photo.dateSource.name))
     }
     poolDir.mkdirs()
     File(poolDir,state.id).outputStream().use {
@@ -48,7 +48,7 @@ internal fun Trip.readPool(recipe: EditRecipe): Refinement? = runCatching {
         val row = rows.getJSONArray(i)
         val uri = row.getString(0)
         require(uri.startsWith("content://"))
-        Candidate(Photo(uri,row.getLong(1)),row.getLong(2),row.getInt(3),row.getDouble(4),
+        Candidate(Photo(uri,row.getLong(1)).withDateSource(row.optString(7)),row.getLong(2),row.getInt(3),row.getDouble(4),
             row.getString(5),row.getLong(6))
     }
     Refinement(recipe.id,pool,emptyMap(),recipe.direction)

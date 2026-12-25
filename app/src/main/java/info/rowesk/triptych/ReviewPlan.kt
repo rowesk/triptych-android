@@ -68,9 +68,9 @@ internal fun <T> groups(items: List<T>): List<List<T>> {
 
 internal class ReviewPlan(val images: List<ReviewImage>, val target: Int = DEFAULT_PICKS, val provider: Provider = Provider.TERRA) {
     init { require(target in 1..MAX_PICKS) }
-    private val origin = images.asSequence().map { it.photo.time }.filter { it > 0 }.minOrNull()?.localDate()
+    private val origin = images.asSequence().filter { it.photo.knownDate }.map { it.photo.time }.minOrNull()?.localDate()
     val days = images.map {
-        if (it.photo.time > 0 && origin != null)
+        if (it.photo.knownDate && origin != null)
             ChronoUnit.DAYS.between(origin,it.photo.time.localDate()).toInt()+1 else 0
     }
     val signature: String = run {

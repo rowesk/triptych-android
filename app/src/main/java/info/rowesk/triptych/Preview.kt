@@ -41,7 +41,7 @@ class Preview private constructor(
     }
 
     fun record(): JSONObject = JSONObject().put("uri", photo.uri).put("time", photo.time).put("private", photo.privateHint)
-        .put("width", width).put("height", height).put("size", size).put("digest", digest)
+        .put("dateSource", photo.dateSource.name).put("width", width).put("height", height).put("size", size).put("digest", digest)
 
     companion object {
         internal fun freeze(photo: Photo, data: ByteArray, directory: File): Preview {
@@ -65,6 +65,7 @@ class Preview private constructor(
             val digest = record.getString("digest")
             require(digest.matches(Regex("[a-f0-9]{64}")))
             val photo = Photo(record.getString("uri"), record.getLong("time"), record.optBoolean("private"))
+                .withDateSource(record.optString("dateSource"))
             val w = record.getInt("width")
             val h = record.getInt("height")
             val size = record.getInt("size")

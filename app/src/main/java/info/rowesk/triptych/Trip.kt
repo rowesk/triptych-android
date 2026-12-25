@@ -14,7 +14,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 
 enum class Step { WELCOME, KEY, SOURCE, DATES, PLACE, APPROVE, RESULTS, PHOTO, NAME, SAVED, HELP }
-data class Area(val geo: Geo, val cover: Photo, val count: Int)
+data class Area(val geo: Geo, val cover: Photo, val count: Int, val frames: List<Photo> = listOf(cover))
 
 class Trip(internal val app: Application) : AndroidViewModel(app) {
     internal val resolver = app.contentResolver
@@ -45,7 +45,26 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
             if (value.isNotBlank()) lastErrorCode = diagnosticCode(page)
             message = value
         }
-    var progress by mutableStateOf("")
+    internal var viewingAlbum by mutableStateOf(false)
+    internal var coverUri by mutableStateOf<String?>(null)
+    internal var coverFocus by mutableStateOf<Float?>(null)
+    internal var draftUpdatedAt by mutableLongStateOf(0L)
+    internal var importUpdatedAt by mutableLongStateOf(0L)
+    internal var stage by mutableStateOf<ProgressStage?>(null)
+        private set
+    private var status by mutableStateOf("")
+    var progress: String
+        get() = status
+        set(value) {
+            stage = null
+            status = value
+        }
+
+    internal fun updateProgress(action: String, current: Int, total: Int) {
+        stage = ProgressStage(action, current, total)
+        status = "$action $current of $total"
+    }
+
     var from by mutableStateOf(LocalDate.now().minusDays(6))
     var through by mutableStateOf(LocalDate.now())
     var usePlace by mutableStateOf(false)
@@ -81,6 +100,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     private var loaded = false
 
     fun go(step: Step) {
+        viewingAlbum = false
         if (step == Step.HELP && page != Step.HELP) beforeHelp = page
         if (page == Step.SAVED && step != page) sharing.reset()
         if (page == Step.APPROVE && step == Step.WELCOME && hasImport) rememberImport()
@@ -110,6 +130,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         go(Step.SOURCE)
     }
     fun back() {
+        if (viewingAlbum) { viewingAlbum = false; return }
         if (progress.isNotEmpty()) {
             when {
                 reviewState.running -> { reviewState.stop(); progress = "Stopping after this request" }
@@ -144,7 +165,8 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     }
 
     private fun project() = Project(album,name,folder,copies,editor.pins,editor.digests,saving.toJson(),
-        editor.refinement?.let { EditRecipe(it.id,it.applied,editor.removed) })
+        editor.refinement?.let { EditRecipe(it.id,it.applied,editor.removed) },
+        coverUri, coverFocus, System.currentTimeMillis())
 
     // A pending MediaStore row must never be published if commit failed.
     private fun storeDraft(encoded: String): Boolean {
@@ -154,12 +176,14 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     }
 
     internal fun remember(): Boolean {
+        val record = project()
         val ok = runCatching {
-            val encoded = project().encode()
+            val encoded = record.encode()
             Project.decode(encoded)
             storeDraft(encoded)
         }.getOrDefault(false)
         if (ok) {
+            draftUpdatedAt = record.updatedAt
             hasDraft = true
             draftTitle = folder.ifBlank { name }
         } else error = "Couldn’t keep that change. Free some space and try again."
@@ -169,6 +193,9 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     private fun install(p: Project) {
         saving.restore(p.export,p.folder,p.copies,p.album.moments.size)
         album = p.album
+        coverUri = p.coverUri
+        coverFocus = p.coverFocus
+        draftUpdatedAt = p.updatedAt
         name = p.name
         folder = p.folder
         copies = p.copies
@@ -188,7 +215,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         val pins = imports.pins.intersect(result.moments.map { it.pick.photo.uri }.toSet())
         val next = Project(result,result.suggestedName(),"",emptyMap(),pins,
             imports.digests.filterKeys { it in keep },null,
-            state?.let { EditRecipe(it.id,it.applied,emptySet()) })
+            state?.let { EditRecipe(it.id,it.applied,emptySet()) }, updatedAt = System.currentTimeMillis())
         val success = withContext(storage) {
             if (imports.direct.isNotEmpty()) retain(keep)
             val encoded = next.encode()
@@ -201,7 +228,6 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         beginEditSession()
         editor.refinement = state
         discardImport()
-        Reminders.cancel(app)
         go(Step.RESULTS)
     }
 
@@ -254,6 +280,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     // Only the newest immutable snapshot goes to disk. Never write a credential or raw GPS tag.
     internal fun rememberImport() {
         hasImport = previews.isNotEmpty()
+        importUpdatedAt = System.currentTimeMillis()
         writer?.cancel()
         writer = viewModelScope.launch {
             yield()
@@ -274,7 +301,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         val omitted = excluded
         val header = JSONObject().put("from",from.toEpochDay()).put("through",through.toEpochDay())
             .put("picker",fromPicker).put("place",usePlace).put("unknown",includeUnknown)
-            .put("count",originalCount).put("failed",failed)
+            .put("updatedAt",importUpdatedAt).put("count",originalCount).put("failed",failed)
         return withContext(storage) {
             try {
                 val json = header.put("source",state()).put("previews",JSONArray(frozen.map { it.record() }))
@@ -316,6 +343,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         val start = LocalDate.ofEpochDay(raw.getLong("from"))
         val end = LocalDate.ofEpochDay(raw.getLong("through"))
         require(!end.isBefore(start))
+        importUpdatedAt = raw.optLong("updatedAt")
         fromPicker = raw.getBoolean("picker")
         usePlace = raw.getBoolean("place")
         includeUnknown = raw.getBoolean("unknown")
@@ -355,6 +383,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         writer?.cancel()
         clearThumbs()
         hasImport = false
+        importUpdatedAt = 0L
         temporaryAccess = false
         imports.reset()
         usePlace = false
@@ -366,8 +395,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         batch = emptyList()
         tags = emptyMap()
         areas = emptyList()
-        editor.manual = false
-        editor.manualChoices = emptyList()
+        editor.clearManual()
         val keep = album.moments.flatMap { it.frames }.mapTo(hashSetOf()) { it.photo.uri }
         // Keep existing grants for the local pool while this draft can be refined.
         editor.refinement?.candidates?.mapTo(keep) { it.photo.uri }
@@ -390,6 +418,9 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         editor.reset()
         Reminders.cancel(app)
         hasDraft = false
+        draftUpdatedAt = 0L
+        coverUri = null
+        coverFocus = null
         album = Album(emptyList())
         copies = emptyMap()
         saved = 0

@@ -1,36 +1,44 @@
 <resources>
+    <plurals name="save_copies">
+        <item quantity="one">%1$d full-size copy · Originals stay in place</item>
+        <item quantity="other">%1$d full-size copies · Originals stay in place</item>
+    </plurals>
+    <plurals name="save_button">
+        <item quantity="one">Save %1$d copy</item>
+        <item quantity="other">Save %1$d copies</item>
+    </plurals>
     <plurals name="save_total">
-        <item quantity="one">%1$d of %2$d photo saved</item>
-        <item quantity="other">%1$d of %2$d photos saved</item>
+        <item quantity="one">%1$d copy saved to Gallery</item>
+        <item quantity="other">%1$d copies saved to Gallery</item>
     </plurals>
     <plurals name="save_unknown">
         <item quantity="one">Android hasn\'t supplied the size of %1$d photo.</item>
         <item quantity="other">Android hasn\'t supplied the size of %1$d photos.</item>
     </plurals>
     <plurals name="save_missing">
-        <item quantity="one">%1$d photo missing or changed since you saved.</item>
-        <item quantity="other">%1$d photos missing or changed since you saved.</item>
+        <item quantity="one">%1$d copy is missing or has changed.</item>
+        <item quantity="other">%1$d copies are missing or have changed.</item>
     </plurals>
-    <plurals name="save_omitted">
-        <item quantity="one">You left %1$d photo out of this album.</item>
-        <item quantity="other">You left %1$d photos out of this album.</item>
+    <plurals name="save_moved">
+        <item quantity="one">%1$d copy moved.</item>
+        <item quantity="other">%1$d copies moved.</item>
+    </plurals>
+    <plurals name="save_access">
+        <item quantity="one">Triptych can\'t read this original.</item>
+        <item quantity="other">Triptych can\'t read these %1$d originals.</item>
     </plurals>
     <plurals name="save_remaining">
         <item quantity="one">%1$d byte left</item>
         <item quantity="other">%1$d bytes left</item>
     </plurals>
     <string name="save_name">Album name</string>
-    <string name="save_button">Create album</string>
     <string name="save_edit">Edit as new</string>
-    <string name="save_edit_detail">You can change these picks and save a new album. Copies already in Gallery will stay where they are.</string>
-    <string name="save_view_first">View first photo</string>
+    <string name="save_edit_detail">Change your picks and save a new album. Existing Gallery copies stay in place.</string>
     <string name="save_first">On your phone</string>
     <string name="save_none">No photos saved</string>
-    <string name="save_some">Partly saved</string>
-    <string name="save_done">Album saved</string>
-    <string name="save_originals">Triptych will copy %1$s at full size. Originals stay in place. Copies can include location tags, camera details and motion footage.</string>
-    <string name="save_order">Sort by filename to see your order. Gallery may use the date instead.</string>
-    <string name="save_collision">Triptych adds a number for folders it can see. Android can hide other apps\' folders.</string>
+    <string name="save_originals">Copies may include location tags, camera details and motion footage.</string>
+    <string name="save_order">Gallery may sort by date. Sort by filename or save an offline gallery to keep your order.</string>
+    <string name="save_collision">That name is in use. Triptych will use “%1$s”. Android may hide other apps\' folders.</string>
     <string name="save_retry">Retry missing photos</string>
     <string name="save_check">Check files again</string>
     <string name="save_rename">Change folder name</string>
@@ -42,7 +50,6 @@
     <string name="save_view">View saved photo %1$d</string>
     <string name="save_view_moved">View moved photo %1$d</string>
     <string name="save_path">Copy folder path</string>
-    <string name="save_empty">Your picks are still available here. Retry, find the original or edit your picks to replace a photo.</string>
     <string name="save_repair">Retry makes a new copy for each missing file. Leave a photo out to skip it when saving or sharing.</string>
     <string name="save_files">Show saved files</string>
     <string name="save_hide">Hide saved files</string>

@@ -1,94 +1,117 @@
 package info.rowesk.triptych
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
 
-@Composable private fun Options(t: Trip, moment: Moment) {
-    val choices = moment.frames
-    if (choices.size < 2) {
-        BodyCopy("No alternatives in this review.", true)
-        return
+internal fun Moment.optionLabel(index: Int): String {
+    if (index == choice) return "In album"
+    val number = if (index < choice) index + 1 else index
+    return "Alternative $number of ${frames.size - 1}"
+}
+
+// Drafts written before the editor recorded manual swaps can still carry
+// the matching explanation on the album photo.
+internal fun Frame.comparisonReason(inAlbum: Boolean, pinned: Boolean): String = when {
+    reason == "You pinned this photo." && (!inAlbum || !pinned) -> ""
+    inAlbum && reason in listOf("Similar framing or subject to this pick.", "Similar framing and light.") ->
+        "You chose this photo."
+    else -> reason
+}
+
+@Composable private fun AlbumCheck(modifier: Modifier) {
+    Canvas(modifier.size(23.dp).background(Color.White, CircleShape).padding(5.dp)) {
+        val middle = Offset(size.width * .38f, size.height * .78f)
+        drawLine(Color.Black, Offset(0f, size.height * .45f), middle, 2.dp.toPx(), StrokeCap.Round)
+        drawLine(Color.Black, middle, Offset(size.width, size.height * .15f), 2.dp.toPx(), StrokeCap.Round)
     }
+}
+
+@Composable private fun Options(moment: Moment, active: Int, pinned: Boolean, choose: (Int) -> Unit) {
+    if (moment.frames.size < 2) return
     val strip = rememberLazyListState()
-    val count = choices.size - 1
-    val alternatives = pluralStringResource(R.plurals.editor_alternatives, count, count)
-    Text(if (t.choice == moment.choice) "Current pick · $alternatives"
-         else "Previewing ${t.choice + 1} of ${choices.size} · $alternatives",
-        Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = Bold)
-    LaunchedEffect(t.choice) {
-        val item = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == t.choice }
+    LaunchedEffect(active) {
+        val item = strip.layoutInfo.visibleItemsInfo.firstOrNull { it.index == active }
         if (item == null || item.offset + item.size > strip.layoutInfo.viewportEndOffset || item.offset < 0)
-            strip.scrollToItem(t.choice)
+            strip.scrollToItem(active)
     }
-    LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        itemsIndexed(choices) { index, frame ->
+    LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        itemsIndexed(moment.frames, key = { _, frame -> frame.photo.uri }) { index, frame ->
             val current = index == moment.choice
-            val active = t.choice == index
-            Box(Modifier.size(88.dp).clip(Soft).border(3.dp, if (active) Blue else Stone, Soft)
-                .clickable { t.choice = index }.padding(4.dp).semantics {
-                    contentDescription = if (current) "Current pick" else "Preview option ${index + 1}"
-                    selected = active
-                    stateDescription = frame.photo.whenTaken()
-                }) {
-                Picture(frame.photo, Modifier.fillMaxSize().clip(Soft), fit = true)
-                if (current) Badge("Pick", Modifier.align(Alignment.BottomCenter), false)
-                if (active) Badge("${index + 1}", Modifier.align(Alignment.TopStart))
+            val load = loadPhoto(frame.photo, 256)
+            val label = moment.optionLabel(index)
+            Box(Modifier.size(82.dp).focusRing(Soft).clickable(enabled = load?.bitmap != null,
+                role = Role.Button, onClickLabel = "Show photo") { choose(index) }
+                .semantics {
+                    contentDescription = "$label, ${frame.photo.whenTaken()}" + if (current && pinned) ", pinned" else ""
+                    selected = active == index
+                }.padding(4.dp).border(3.dp, if (index == active) Blue else Stone, Soft).padding(4.dp)) {
+                LoadedPicture(load, Modifier.fillMaxSize().clip(Soft), fit = true)
+                if (current) AlbumCheck(Modifier.align(Alignment.BottomEnd))
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun Details(t: Trip, moment: Moment, showPick: Boolean, paired: Boolean, toggle: () -> Unit) {
-    val order = t.album.order
-    val pos = order.indexOf(t.slot)
-    val frame = moment.frames[t.choice]
-    val pinned = moment.pick.photo.uri in t.editor.pins
-    val preview = t.choice != moment.choice
-    Options(t, moment)
-    if (preview) {
-        if (!paired) Link(if (showPick) "Show preview" else "Show current pick", toggle)
-        BodyCopy("Current pick · ${moment.pick.photo.whenTaken()}", true)
-        Text("Preview · ${frame.photo.whenTaken()}", fontWeight = Bold)
-        if (t.album.byDate) {
-            val target = t.album.swap(t.slot, t.choice).order.indexOf(t.slot)
-            if (target != pos) BodyCopy("This will move to photo ${target + 1} in date order.", true)
-        }
-    } else BodyCopy(frame.photo.whenTaken(), true)
-    Text(if (showPick) moment.pick.reason else frame.reason)
-    if (pinned) BodyCopy("Unpin this photo to replace or remove it.", true)
-    if (!preview) {
-        var more by remember { mutableStateOf(false) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Link(if (pinned) "Unpin photo" else "Pin to album") { t.togglePin() }
-            if (!pinned || (!t.album.byDate && order.size > 1))
-                Link(if (more) "Fewer options" else "More options") { more = !more }
-        }
-        if (more) {
-            if (!pinned) Action("Choose another photo", secondary = true) { t.editor.browsing = true }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!t.album.byDate) {
-                    if (pos > 0) Link("Move earlier") { t.move(pos, pos - 1) }
-                    if (pos < order.lastIndex) Link("Move later") { t.move(pos, pos + 1) }
-                }
-                if (!pinned && order.size > 1) Link("Remove from album") { t.remove() }
+// A tap, Enter or an accessibility click latches the other frame. A held
+// pointer is temporary, even if the gesture is cancelled by scrolling.
+@Composable private fun CompareSwitch(onAlbum: Boolean, hold: (Boolean) -> Unit, toggle: () -> Unit) {
+    val switch by rememberUpdatedState(toggle)
+    val setHeld by rememberUpdatedState(hold)
+    Text(if (onAlbum) "Show alternative" else "Hold for current",
+        Modifier.focusRing(Soft).semantics {
+            role = Role.Button
+            onClick(if (onAlbum) "Show alternative" else "Show photo in album") { switch(); true }
+        }.onKeyEvent {
+            if (it.key !in listOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter, Key.Spacebar)) false
+            else {
+                if (it.type == KeyEventType.KeyUp) switch()
+                true
             }
-        }
-    } else Link("Return to current pick") { t.choice = moment.choice }
-    if (order.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.Center) {
-        Link("Previous") { t.navigatePhoto(order[(pos + order.size - 1) % order.size]) }
-        Link("Next") { t.navigatePhoto(order[(pos + 1) % order.size]) }
+        }.focusable().pointerInput(onAlbum) {
+            detectTapGestures(onPress = {
+                coroutineScope {
+                    val timer = launch { delay(200); setHeld(true) }
+                    try {
+                        if (tryAwaitRelease() && timer.isActive) switch()
+                    } finally {
+                        timer.cancel()
+                        setHeld(false)
+                    }
+                }
+            })
+        }.heightIn(min = 48.dp).wrapContentHeight().padding(horizontal = 8.dp),
+        style = MaterialTheme.typography.labelLarge, color = Blue)
+}
+
+@Composable private fun InspectionImage(
+    result: PhotoLoad?, label: String, modifier: Modifier, highlight: Boolean = false,
+    alignTop: Boolean = false, enlarge: () -> Unit
+) {
+    val bitmap = result?.bitmap
+    Box(modifier, contentAlignment = if (alignTop) Alignment.TopCenter else Alignment.Center) {
+        val image = if (bitmap == null) Modifier.fillMaxSize()
+            else Modifier.aspectRatio(bitmap.width.toFloat() / bitmap.height)
+        LoadedPicture(result, image.focusRing(Soft)
+            .clickable(enabled = bitmap != null, role = Role.Button, onClickLabel = "Enlarge") { enlarge() }
+            .padding(4.dp).then(if (highlight) Modifier.border(3.dp, Blue, Soft) else Modifier)
+            .clip(Soft), fit = true, alt = "Enlarge photo, $label")
     }
 }
 
@@ -98,73 +121,139 @@ import androidx.compose.ui.unit.*
         return
     }
     val moment = t.album.moments.getOrNull(t.slot) ?: return
-    val frame = moment.frames.getOrNull(t.choice) ?: return
-    val preview = t.choice != moment.choice
-    val pinned = moment.pick.photo.uri in t.editor.pins
-    var zoom by remember(t.slot) { mutableStateOf<Photo?>(null) }
-    var showPick by remember(t.slot, t.choice) { mutableStateOf(false) }
-    val photo = if (showPick) moment.pick.photo else frame.photo
-    var available by remember(photo) { mutableStateOf<Boolean?>(null) }
-    val order = t.album.order
-    val position = order.indexOf(t.slot) + 1
-    val image: @Composable (Modifier) -> Unit = { modifier ->
-        Box(modifier.clip(Soft).clickable { zoom = photo }) {
-            Picture(photo, Modifier.fillMaxSize(), 1400, true, "Enlarge photo",
-                onAvailability = { available = it })
-            val mark = if (showPick) "Current pick" else if (preview) "Preview" else "$position of ${order.size}"
-            Badge(mark, Modifier.align(Alignment.TopStart).padding(8.dp), false)
-            Badge("Enlarge", Modifier.align(Alignment.BottomEnd).padding(8.dp), false)
-        }
+    key(t.slot) {
+        PhotoComparison(t, moment, t.choice, local = false, adding = false) { t.choice = it }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        key(t.slot) {
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val paired = preview && !showPick && maxWidth >= 680.dp
-                val wide = !paired && (maxWidth >= 640.dp || (maxWidth >= 480.dp && maxWidth > maxHeight))
-                val height = (maxHeight * .43f).coerceIn(124.dp, 480.dp)
-                val details: @Composable ColumnScope.() -> Unit = {
-                    if (paired) {
-                        Row(Modifier.fillMaxWidth().height(height), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.weight(1f).fillMaxHeight().clip(Soft).clickable { zoom = moment.pick.photo }) {
-                                Picture(moment.pick.photo, Modifier.fillMaxSize(), 1200, true, "Enlarge current pick")
-                                Badge("Current pick", Modifier.align(Alignment.TopStart).padding(8.dp), false)
-                            }
-                            image(Modifier.weight(1f).fillMaxHeight())
-                        }
-                    } else if (!wide) image(Modifier.fillMaxWidth().height(height))
-                    if (available == false) BodyCopy("Photo unavailable. Restore access or choose another photo.", true)
-                    Details(t, moment, showPick, paired) { showPick = !showPick }
-                }
-                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (wide) image(Modifier.weight(1f).fillMaxHeight())
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp), content = details)
-                }
+}
+
+@Composable internal fun LocalComparison(t: Trip, candidate: Photo, replace: Boolean) {
+    val reason = if (candidate.uri in t.editor.leftOut) "You left this photo out of the review." else ""
+    val proposed = Frame(candidate, reason)
+    val frames = if (replace) listOf(t.album.moments[t.slot].pick, proposed) else listOf(proposed)
+    var selected by rememberSaveable(candidate.uri) { mutableIntStateOf(frames.lastIndex) }
+    PhotoComparison(t, Moment(frames), selected, local = true, adding = !replace) { selected = it }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun PhotoComparison(
+    t: Trip, moment: Moment, selected: Int, local: Boolean, adding: Boolean, select: (Int) -> Unit
+) {
+    val order = t.album.order
+    val position = order.indexOf(t.slot)
+    val current = moment.choice
+    val pick = moment.pick.photo
+    val pinned = !adding && pick.uri in t.editor.pins
+    var last by rememberSaveable { mutableIntStateOf(-1) }
+    val alternate = if (selected != current) selected else last
+    var held by remember { mutableStateOf(false) }
+    val active = if (held) {
+        if (selected == current) alternate else current
+    } else selected
+    val frame = moment.frames.getOrNull(active) ?: return
+    val inAlbum = !adding && active == current
+    val label = if (adding) "New photo" else moment.optionLabel(active)
+    val caption = "$label · ${frame.photo.whenTaken()}" + if (inAlbum && pinned) " · Pinned" else ""
+    val imageLabel = if (inAlbum) "in album, ${frame.photo.whenTaken()}" else "proposed, ${frame.photo.whenTaken()}"
+    val title = if (adding) "Add a photo" else "Album photo ${position + 1} of ${order.size}"
+    // Keep both decodes attached while toggling. The action and the caption
+    // always follow the frame actually on screen, including during a hold.
+    val original = loadPhoto(pick, 1200)
+    val other = moment.frames.getOrNull(alternate)?.let { loadPhoto(it.photo, 1200) }
+    val image = if (active == current) original else other
+    val ready = image?.bitmap != null
+    var zoom by remember { mutableStateOf<Photo?>(null) }
+    val choose: (Int) -> Unit = { index ->
+        if (selected != current) last = selected
+        if (index != current) last = index
+        held = false
+        select(index)
+    }
+    val action = when {
+        adding -> "Add this photo"
+        inAlbum -> "Done"
+        pinned -> "Replace and pin this one"
+        else -> "Use this instead"
+    }
+    val commit: @Composable () -> Unit = {
+        Action(action, !held && (inAlbum || ready)) {
+            when {
+                inAlbum -> t.back()
+                local -> t.useCandidate(transferPin = pinned)
+                else -> t.choose(transferPin = pinned)
             }
         }
-        Box(Modifier.padding(vertical = 8.dp)) {
-            Action(when {
-                !preview && available == false -> "Back to selection"
-                !preview -> "Keep this photo"
-                showPick -> "Show preview"
-                available == false -> "Preview unavailable"
-                pinned -> "Unpin before replacing"
-                else -> "Use this photo"
-            }, if (preview) showPick || (!pinned && available == true) else available != null) {
-                when {
-                    !preview && available == false -> t.back()
-                    showPick -> showPick = false
-                    else -> t.choose()
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        val wide = maxWidth >= 640.dp || (maxWidth >= 480.dp && maxWidth > maxHeight)
+        val paired = maxWidth >= 660.dp && maxHeight >= 580.dp && alternate >= 0
+        val tall = maxHeight >= 580.dp
+        val rail = wide && !paired
+        val height = if (rail) minOf(maxHeight, 540.dp) else (maxHeight * .41f).coerceIn(156.dp, 480.dp)
+        val controls = rememberScrollState()
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (rail) InspectionImage(image, imageLabel, Modifier.weight(1.2f).height(height),
+                alignTop = tall) { zoom = frame.photo }
+            Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(controls),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+                    if (paired) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val rival = moment.frames[alternate].photo
+                            InspectionImage(original, "In album, ${pick.whenTaken()}",
+                                Modifier.weight(1f).height(height), inAlbum) { zoom = pick }
+                            InspectionImage(other, "proposed, ${rival.whenTaken()}",
+                                Modifier.weight(1f).height(height), !inAlbum) { zoom = rival }
+                        }
+                    } else if (!rail) {
+                        InspectionImage(image, imageLabel, Modifier.fillMaxWidth().height(height)) { zoom = frame.photo }
+                    }
+                    Text(caption, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, fontWeight = Bold)
+                    Options(moment, active, pinned, choose)
+                    if (alternate >= 0) {
+                        CompareSwitch(selected == current, { held = it }) {
+                            choose(if (selected == current) alternate else current)
+                        }
+                    }
+                    if (image != null && !ready) BodyCopy("Photo unavailable. Restore access or choose another photo.")
+                    if (!adding && !inAlbum && pinned) BodyCopy("The pin will move to this photo.")
+                    if (!inAlbum && !adding && t.album.byDate) {
+                        val next = if (local) t.album.copy(moments = t.album.moments.toMutableList().apply {
+                            set(t.slot, Moment(listOf(frame)))
+                        }) else t.album.swap(t.slot, active)
+                        val target = next.order.indexOf(t.slot)
+                        if (target != position) BodyCopy("This will move to photo ${target + 1} in date order.", true)
+                    }
+                    val reason = frame.comparisonReason(inAlbum, pinned)
+                    if (reason.isNotBlank()) BodyCopy(reason, true)
+                    if (!local && inAlbum && !held) EditActions(t, position, pick, pinned, ready)
+                    if (local) Link("Choose another photo") { t.back() }
+                    else if (order.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (position > 0) Link("Previous") { t.open(order[position - 1]) }
+                        if (position < order.lastIndex) Link("Next") { t.open(order[position + 1]) }
+                        else if (!inAlbum) Link("Back to album") { t.back() }
+                    }
+                    if (rail && height < 144.dp) commit()
                 }
+                if (!rail || height >= 144.dp) Box(Modifier.widthIn(max = 440.dp).padding(vertical = 8.dp)) { commit() }
             }
         }
     }
     zoom?.let { Enlarged(it) { zoom = null } }
-    if (t.editor.navigatingTo != null) AlertDialog(
-        onDismissRequest = { t.editor.navigatingTo = null },
-        title = { Text("Leave this preview?") },
-        text = { Text("Your current pick will stay in the selection.") },
-        dismissButton = { Link("Keep comparing") { t.editor.navigatingTo = null } },
-        confirmButton = { Link("Discard preview") { t.discardPreview() } }
-    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun EditActions(t: Trip, position: Int, photo: Photo, pinned: Boolean, ready: Boolean) {
+    val count = t.album.moments.size
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
+        Command(if (pinned) "Unpin photo" else "Pin to album", enabled = pinned || ready) { t.togglePin() }
+        if (ready) CoverAction(t, photo)
+        Link("Choose another photo") { t.editor.browsing = true }
+        if (!t.album.byDate) {
+            if (position > 0) Link("Move earlier") { t.move(position, position - 1) }
+            if (position + 1 < count) Link("Move later") { t.move(position, position + 1) }
+        }
+        if (!pinned && count > 1) Link("Remove from album") { t.remove() }
+    }
 }

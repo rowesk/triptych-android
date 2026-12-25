@@ -53,7 +53,8 @@ private inline fun <T> forPhoto(position: Int, block: () -> T): T {
 fun Context.sharePage(title: String, photos: List<Photo>): File =
     writeGallery(title, photos.mapIndexed { i, p -> i to p.uri }.toMap()) {}
 
-private fun Context.writeGallery(title: String, sources: Map<Int, String>, check: () -> Unit): File {
+private fun Context.writeGallery(title: String, sources: Map<Int, String>,
+    coverIndex: Int? = null, coverFocus: Float? = null, check: () -> Unit): File {
     require(sources.isNotEmpty())
     val template = assets.open("gallery.html").bufferedReader().use { it.readText() }
     val quantity = resources.getQuantityString(R.plurals.share_photo_count, sources.size, sources.size)
@@ -62,7 +63,19 @@ private fun Context.writeGallery(title: String, sources: Map<Int, String>, check
     val file = File.createTempFile("Triptych-", ".html", shareDir.apply { mkdirs() })
     try {
         file.bufferedWriter().use { out ->
-            out.write(head)
+            out.write(head.substringBefore("<!--cover-->"))
+            coverIndex?.let { sources[it] }?.let { source ->
+                check()
+                forPhoto(coverIndex) {
+                    val position = ((coverFocus ?: .5f).coerceIn(0f, 1f) * 100).toInt()
+                    val fit = if (coverFocus == null) "contain" else "cover"
+                    val jpeg = contentResolver.jpeg(Photo(source, 0), 400, 88)
+                    out.write("""<img class="print" alt="" style="object-fit:$fit;object-position:$position% $position%" src="data:image/jpeg;base64,""")
+                    out.write(Base64.getEncoder().encodeToString(jpeg))
+                    out.write("""">""")
+                }
+            }
+            out.write(head.substringAfter("<!--cover-->", ""))
             sources.entries.forEachIndexed { index, (position, uri) ->
                 check()
                 forPhoto(position) {
@@ -87,12 +100,14 @@ internal fun Context.prepareShare(
     format: ShareFormat,
     title: String,
     sources: Map<Int, String>,
+    coverIndex: Int? = null,
+    coverFocus: Float? = null,
     check: () -> Unit = {}
 ): PreparedShare {
     require(sources.isNotEmpty())
     pruneShares()
     if (format == ShareFormat.GALLERY) {
-        return PreparedShare(format, sources, listOf(writeGallery(title, sources, check)), "text/html")
+        return PreparedShare(format, sources, listOf(writeGallery(title, sources, coverIndex, coverFocus, check)), "text/html")
     }
     // Even the original-file option gets neutral names and temporary, read-only grants.
     val dir = Files.createTempDirectory(shareDir.apply { mkdirs() }.toPath(), "Triptych-").toFile()
