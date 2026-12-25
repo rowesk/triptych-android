@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/cover.webp" width="100%" alt="Triptych for Android. Your holiday, beautifully edited.">
+  <a href="https://rowesk.info/triptych-film.mp4"><img src="docs/cover.webp" width="100%" alt="Triptych for Android. Watch the 20-second film about choosing and sharing your holiday photos."></a>
 </p>
 
 <p align="center">
