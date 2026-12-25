@@ -292,7 +292,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
     if (replace) AlertDialog(
         onDismissRequest = { replace = false },
         title = { Text("Replace ${t.draftTitle}?") },
-        text = { Text("Triptych keeps one editable selection. Saved albums stay in Gallery.") },
+        text = { Text("This replaces your unfinished work. Albums saved in Triptych and Gallery stay in place.") },
         confirmButton = { Link("Replace selection") { replace = false; t.pickOnDevice() } },
         dismissButton = { Link("Cancel") { replace = false } }
     )
@@ -304,7 +304,7 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
             else -> "Suggest ${photoCount(target)}"
         }
         Action(label, target > 0 && pins <= target) {
-            if (t.hasDraft) replace = true else t.pickOnDevice()
+            if (t.needsReplace) replace = true else t.pickOnDevice()
         }
     }
 

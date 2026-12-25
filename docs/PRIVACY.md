@@ -24,17 +24,19 @@ When you confirm a paid review, Triptych sends the approved previews as still JP
 
 ## Private storage and shared copies
 
-Triptych keeps work in progress and the last selection in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, suggested choices and explanations, edits, cover framing, last edit times, album names and records of saved copies. For the latest on-device edit, Triptych also keeps a list of source links, dates, fingerprints, dimensions and basic light and focus scores. These let it rebuild the edit from the originals after a restart. Replacing the selection or using **Forget all selections** removes the list. Android app backup is disabled.
+Triptych keeps one draft, an unfinished search and your saved albums in private app storage. This can include photo links, access grants, capture times, fingerprints, preview files, exclusions, suggested choices and explanations, edits, cover framing, last edit times, album names and records of saved copies. For each on-device edit, Triptych also keeps a list of source links, dates, fingerprints, dimensions and basic light and focus scores. These let it rebuild the edit from the originals after a restart. Triptych keeps each list while an album or draft uses it. Android app backup is disabled.
 
-Saving creates full-size copies under `Pictures/Triptych`. Those copies may carry location tags, capture times, motion and other camera details. Your gallery or cloud backup service may sync them.
+**Save album** stores links to the originals. It does not copy, move or back up photos. Removing an original or revoking access can leave a gap in an album. Clearing app storage or uninstalling Triptych removes the albums.
 
-By default, photo sharing sends still JPEGs up to 2,048 pixels on the long side without the original metadata. Sharing originals can pass on all the details in the saved copies. The HTML gallery includes the album title, an optional cover print and still JPEGs up to 1,600 pixels without the original metadata. It works as a file. Triptych does not host a gallery. A receiving app or recipient can keep and forward the files.
+**Save to Gallery** creates full-size copies under `Pictures/Triptych`. Those copies may carry location tags, capture times, motion and other camera details. Your gallery or cloud backup service may sync them.
+
+By default, photo sharing sends still JPEGs up to 2,048 pixels on the long side without the original metadata. Sharing originals can pass on all the details in the source files. The HTML gallery includes the album title, an optional cover print and still JPEGs up to 1,600 pixels without the original metadata. It works as a file. Triptych does not host a gallery. A receiving app or recipient can keep and forward the files.
 
 Triptych prepares share files in its private cache. It checks for files older than 24 hours during cleanup. Files can remain until that check runs.
 
 ## Removing your data
 
 1. On Home, open **Optional AI review** and tap **Remove API key** to drop the session key. Revoke it with your provider if anyone else may have seen it.
-2. On Home, choose **Discard unfinished search** to drop the current import. Triptych can keep a review receipt so you can check possible charges. **Forget all selections** clears both the saved project and unfinished work, including local review records. To remove all private drafts, cached files and preferences, clear Triptych storage in Android Settings.
+2. On Home, choose **Discard unfinished search** to drop the current import. Triptych can keep a review receipt so you can check possible charges. **Clear unfinished work** clears the draft, unfinished search, local review records and reminder. To remove a saved album, open **My albums**, tap the three dots beside it and choose **Remove album**. Your photos stay in place. To remove all private albums, drafts, cached files and preferences, clear Triptych storage in Android Settings.
 3. In Android Settings, open Apps, Triptych, Permissions to change photo and notification access. This can prevent Triptych from reopening a selection.
 4. Delete saved copies in Gallery and exported files in Files separately. Check your cloud backup, trash and any apps used to share them. Triptych cannot delete a recipient's copy.

@@ -21,8 +21,8 @@ private fun CheckUsage(t: Trip) {
 
 @Composable
 private fun PreviousDraft(t: Trip, close: () -> Unit) {
-    if (t.hasDraft) {
-        Note("Replace ${t.draftTitle}?", "Keeping the new picks replaces this editable selection. Copies in Gallery stay in place.")
+    if (t.needsReplace) {
+        Note("Replace ${t.draftTitle}?", "New picks replace your unfinished work. Saved albums stay in place.")
         Link("Finish the previous selection first") { close(); t.restore() }
     }
 }

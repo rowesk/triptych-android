@@ -17,9 +17,9 @@ class HomeTest {
         ui.runOnIdle { t.go(Step.WELCOME) }
     }
 
-    @Test fun welcomeExplainsTheCopiesAndOffersBothSources() {
+    @Test fun welcomeExplainsLinkedAlbumsAndOffersBothSources() {
         openHome()
-        ui.onNodeWithText("new Gallery album", substring = true).assertExists()
+        ui.onNodeWithText("without copying photos", substring = true).assertExists()
         ui.onNodeWithText("Your originals stay put.", substring = true).assertExists()
         ui.onNodeWithText("Choose photos myself").performScrollTo().assertHasClickAction()
         ui.onNodeWithText("Find my holiday").performScrollTo().performClick()
@@ -59,8 +59,8 @@ class HomeTest {
             ui.onNodeWithText(ui.activity.getString(android.R.string.cancel)).performClick()
             ui.runOnIdle { assertTrue(t.hasDraft && t.hasImport) }
         }
-        ui.onNodeWithText("Forget all selections").performScrollTo().performClick()
-        ui.onNodeWithText("Triptych will forget the editable album “A day in July”.").assertExists()
+        ui.onNodeWithText("Clear unfinished work").performScrollTo().performClick()
+        ui.onNodeWithText("Triptych will clear the current draft of “A day in July”.").assertExists()
         ui.onNodeWithText(ui.activity.getString(android.R.string.cancel)).performClick()
         ui.onNodeWithText("Discard unfinished search").performScrollTo().performClick()
         ui.onNodeWithText("Discard search").performClick()

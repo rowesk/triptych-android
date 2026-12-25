@@ -26,7 +26,7 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun Home(t: Trip, library: PhotoLibrary) {
     val context = LocalContext.current
-    val returning = t.hasDraft || t.hasImport
+    val returning = t.hasDraft || t.hasImport || t.albums.isNotEmpty()
     val reminder = hasReminder()
     var confirm by rememberSaveable { mutableStateOf<Confirm?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -54,8 +54,13 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
                         HorizontalDivider()
                         UnfinishedSearch(t, primary = false) { confirm = Confirm.DISCARD }
                     }
-                    HorizontalDivider()
-                    if (t.hasDraft) BodyCopy(stringResource(R.string.home_one_album, t.draftTitle), true)
+                    if (t.hasDraft || t.hasImport) HorizontalDivider()
+                    if (t.albums.isNotEmpty()) Action("My albums", secondary = t.hasDraft || t.hasImport) {
+                        t.go(Step.LIBRARY)
+                    }
+                    if (t.needsReplace) BodyCopy(if (t.saving.started)
+                        "Finish saving “${t.draftTitle}” before accepting new picks."
+                    else stringResource(R.string.home_one_album, t.draftTitle), true)
                     Action(stringResource(R.string.find_another), secondary = true) {
                         if (t.hasImport) confirm = Confirm.REPLACE else t.start()
                     }
@@ -66,7 +71,7 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
                     Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
                     if (BuildConfig.CLOUD_AVAILABLE) Link(stringResource(R.string.home_ai)) { t.addKey(Step.WELCOME) }
                 }
-                if (returning) Command(stringResource(R.string.home_forget)) { confirm = Confirm.FORGET }
+                if (t.hasImport || t.hasDraft && !t.inLibrary) Command(stringResource(R.string.home_forget)) { confirm = Confirm.FORGET }
             }
         }
     }
@@ -141,6 +146,7 @@ private fun photoDates(photos: List<Photo>): ClosedRange<LocalDate>? {
     }
     val cover = t.coverPhoto()
     val action = when {
+        t.inLibrary -> "Open album"
         !t.saving.started -> stringResource(R.string.find_edit)
         saved -> stringResource(R.string.home_view)
         photos.size == t.saving.omitted.size -> stringResource(R.string.find_review_save)
@@ -149,6 +155,7 @@ private fun photoDates(photos: List<Photo>): ClosedRange<LocalDate>? {
     val title: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Label(stringResource(when {
+                t.inLibrary -> R.string.home_library
                 saved -> R.string.home_saved
                 t.saving.started -> R.string.home_saving
                 else -> R.string.home_album
@@ -173,7 +180,7 @@ private fun photoDates(photos: List<Photo>): ClosedRange<LocalDate>? {
         }
     }
     Action(action, secondary = !primary) { t.restore() }
-    if (!t.saving.started) Link(stringResource(R.string.home_preview)) { t.previewAlbum() }
+    if (!t.saving.started && !t.inLibrary) Link(stringResource(R.string.home_preview)) { t.previewAlbum() }
 }
 
 internal fun suggestionsEnabled(context: Context) =

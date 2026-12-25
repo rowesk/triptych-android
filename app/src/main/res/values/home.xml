@@ -1,9 +1,10 @@
 <resources>
-    <string name="home_intro">Find a holiday by date or choose a few photos. Triptych suggests highlights. Save full-size copies in a new Gallery album. Your originals stay put.</string>
+    <string name="home_intro">Find a holiday by date or choose a few photos. Triptych picks the highlights and saves your album without copying photos. Your originals stay put.</string>
     <string name="home_offline">Works offline on this phone · No account needed</string>
     <string name="home_choose">Choose photos myself</string>
     <string name="home_ai">Optional AI review</string>
     <string name="home_album">Your album</string>
+    <string name="home_library">Saved in Triptych</string>
     <string name="home_saved">Saved in Gallery</string>
     <string name="home_saving">Save unfinished</string>
     <string name="home_view">View album</string>
@@ -11,17 +12,17 @@
     <string name="home_search">Unfinished search</string>
     <string name="home_review">Review photos</string>
     <string name="home_interrupted">An earlier review is unfinished. Check its progress before sending more photos.</string>
-    <string name="home_one_album">Triptych keeps one editable album. Accepting new picks replaces “%1$s”. Your Gallery copies stay put.</string>
+    <string name="home_one_album">Save “%1$s” in Triptych before accepting new picks to keep your work.</string>
     <string name="home_discard">Discard unfinished search</string>
     <string name="home_discard_title">Discard this search?</string>
     <string name="home_discard_detail">You’ll lose this search, its pins and exclusions, and any unfinished review. Your photos and reminders stay in place.</string>
     <string name="home_kept">Triptych will keep “%1$s”.</string>
     <string name="home_discard_yes">Discard search</string>
     <string name="home_replace_yes">Discard and start again</string>
-    <string name="home_forget">Forget all selections</string>
-    <string name="home_forget_title">Forget all selections?</string>
-    <string name="home_forget_album">Triptych will forget the editable album “%1$s”.</string>
-    <string name="home_forget_detail">This clears unfinished work, local review records and your reminder. Originals and Gallery copies stay in place. Files you shared may remain available for 24 hours. Recipients can keep copies.</string>
+    <string name="home_forget">Clear unfinished work</string>
+    <string name="home_forget_title">Clear unfinished work?</string>
+    <string name="home_forget_album">Triptych will clear the current draft of “%1$s”.</string>
+    <string name="home_forget_detail">This clears unfinished work, local review records and your reminder. Saved albums, originals and Gallery copies stay in place. Files you shared may remain available for 24 hours. Recipients can keep copies.</string>
     <string name="home_forget_yes">Forget</string>
     <string name="home_revisit">Revisit %1$s</string>
     <string name="home_suggest_detail">%1$s %2$s in your accessible library.</string>

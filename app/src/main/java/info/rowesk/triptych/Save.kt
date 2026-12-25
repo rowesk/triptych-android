@@ -224,8 +224,8 @@ fun Trip.save() = saveMissing()
 
 // A retry covers only the gaps the user saw. If another copy disappeared in the
 // meantime, report it and wait for a fresh decision before recreating it.
-internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null) {
-    if (albumProblem(name) != null || album.moments.isEmpty() || saving.checking || saving.running) return
+internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null, exportName: String = name) {
+    if (albumProblem(exportName) != null || album.moments.isEmpty() || saving.checking || saving.running) return
     val targets = album.order.indices.filter {
         it !in copies && it !in saving.omitted && (only == null || it == only)
     }
@@ -237,11 +237,11 @@ internal fun Trip.saveMissing(only: Int? = null, previewedFolder: String? = null
         saving.stopping = false
         try {
             if (!saving.started) {
-                val actual = withContext(Dispatchers.IO) { resolver.freeName(name.trim()) }
+                val actual = withContext(Dispatchers.IO) { resolver.freeName(exportName.trim()) }
                 if (previewedFolder != null && previewedFolder != actual) {
                     throw ReviewError("That folder is now in use. Change the name and check the new path.")
                 }
-                name = name.trim()
+                name = exportName.trim()
                 folder = actual
                 saving.begin()
                 if (!remember()) {
@@ -308,6 +308,8 @@ internal fun Trip.editAsNew(rename: Boolean = false) {
     val previous = saving.toJson()
     val target = folder
     val existing = copies
+    val previousId = libraryId
+    libraryId = null
     saving.reset()
     copies = emptyMap()
     saved = 0
@@ -315,6 +317,7 @@ internal fun Trip.editAsNew(rename: Boolean = false) {
     if (remember()) {
         go(if (rename) Step.NAME else Step.RESULTS)
     } else {
+        libraryId = previousId
         folder = target
         copies = existing
         saved = existing.size
@@ -324,7 +327,7 @@ internal fun Trip.editAsNew(rename: Boolean = false) {
 }
 
 internal fun Trip.relink(position: Int, uri: Uri, exportId: String) {
-    val naming = page == Step.NAME && !saving.started
+    val naming = (page == Step.NAME || page == Step.ALBUM || page == Step.GALLERY) && !saving.started
     if (saving.id != exportId || (!naming && page != Step.SAVED) ||
         position in copies || position !in album.order.indices || position in saving.omitted) return
     work("Checking photo ${position + 1}") {

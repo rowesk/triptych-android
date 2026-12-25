@@ -19,11 +19,11 @@
     <string name="help_access">Manage permissions in Android</string>
     <string name="help_settings_error">Open Android Settings, then Apps, Triptych.</string>
     <string name="help_review">Triptych compares light, detail, similar scenes, smiles and open eyes on your phone. It does not identify people. The models can miss faces or mistake similar places. Check the picks before saving.</string>
-    <string name="help_local">Triptych stores your unfinished search and one editable album in private app storage. Face measurements and scene vectors stay in memory during selection. Use Forget all selections on Home to clear this work.</string>
+    <string name="help_local">Save album keeps your picks, order and cover in My albums. Each album links to your originals. If a photo disappears, check photo access or choose the original again. Save to Gallery creates full-size copies.</string>
     <string name="help_suggest">Suggest trip dates on Home</string>
     <string name="help_suggest_details">Triptych can suggest dates from photos you allow when you open the app. It remembers dismissed date ranges and counts locally. Turning suggestions off keeps your reminder.</string>
     <string name="help_copies">Gallery copies and original files you share may include GPS tags, capture times and motion. Default photo sharing and the HTML gallery use still JPEGs without the original metadata. The gallery includes the album title.</string>
-    <string name="help_delete">Clear app storage in Android to erase private drafts, preferences and temporary share files. Delete Gallery copies and exported files separately. Other apps and recipients can keep or forward their copies.</string>
+    <string name="help_delete">Use the menu beside an album to remove it from Triptych. Clearing app storage or uninstalling Triptych erases all your linked albums and drafts. Delete Gallery copies and exported files separately. Other apps and recipients can keep or forward their copies.</string>
     <string name="reminder_channel">Trip reminders</string>
     <string name="reminder_notification">Open Triptych to review your dates.</string>
     <string name="reminder_choose">Remind me later</string>

@@ -25,7 +25,8 @@ internal data class EditRecipe(val id: String, val direction: Direction, val rem
 
 private val Trip.poolDir get() = app.noBackupFilesDir.resolve("edit-pools")
 internal fun Trip.prunePools(keep: String?) {
-    poolDir.listFiles()?.filter { it.name != keep }?.forEach { it.delete() }
+    val saved = albums.mapNotNullTo(hashSetOf()) { it.pool }
+    poolDir.listFiles()?.filter { it.name != keep && it.name !in saved }?.forEach { it.delete() }
 }
 
 internal fun Trip.writePool(state: Refinement) {

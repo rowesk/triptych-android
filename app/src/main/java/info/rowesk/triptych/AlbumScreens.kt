@@ -52,9 +52,85 @@ import kotlinx.coroutines.withContext
         persistName()
     }
     DisposableEffect(album) { onDispose { persistName() } }
-    val trimmed = t.name.trim()
-    val problem = nameFeedback(t.name)
+    val gallery = t.page == Step.GALLERY
+    var folderName by rememberSaveable { mutableStateOf(t.name) }
+    val input = if (gallery) folderName else t.name
+    fun changeName(value: String) {
+        if (gallery) folderName = value else {
+            t.name = value
+            dirty = true
+        }
+    }
+    val trimmed = input.trim()
+    val problem = nameFeedback(input)
     val access = originalAccess(t, photos)
+    val saved = t.page == Step.ALBUM
+    if (saved) {
+        Label(if (t.inLibrary) "Saved in Triptych" else "Unsaved changes")
+        Title(trimmed, size = 36)
+    } else if (gallery) Title("Save to ", "Gallery", 38)
+    else Title("Name your ", "album", 38)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        t.coverPhoto()?.let { CoverPrint(t, it, Modifier.size(if (saved) 106.dp else 80.dp).clip(Soft)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (gallery) Text(pluralStringResource(R.plurals.save_copies, photos.size, photos.size), fontWeight = Bold)
+            else {
+                Text(photoCount(photos.size), fontWeight = Bold)
+                BodyCopy("Triptych links to your originals. No photos are moved or copied.", true)
+            }
+        }
+    }
+    if (!saved) {
+        val remaining = 120 - trimmed.toByteArray().size
+        OutlinedTextField(input, ::changeName, Modifier.fillMaxWidth(), singleLine = true, shape = Soft,
+            label = { Text(if (gallery) "Gallery folder name" else stringResource(R.string.save_name)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                if (input != trimmed) changeName(trimmed)
+                focus.clearFocus()
+                persistName()
+            }),
+            isError = problem != null, supportingText = if (problem == null && remaining > 20) null else ({
+                Text(problem ?: pluralStringResource(R.plurals.save_remaining, remaining, remaining),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            }))
+        if (problem != null && trimmed.isNotEmpty()) {
+            val proposal = proposedAlbumName(input)
+            Action("Use “$proposal”", secondary = true) {
+                changeName(proposal)
+                persistName()
+            }
+        }
+    }
+    if (!gallery) {
+        if (!saved || !t.inLibrary) {
+            Action(if (t.libraryId == null) "Save album" else "Save changes", problem == null) {
+                focus.clearFocus()
+                persistName()
+                t.saveAlbum()
+            }
+        }
+        Action("View album", secondary = !saved) {
+            focus.clearFocus()
+            persistName()
+            t.previewAlbum()
+        }
+        if (saved) Link("Edit album") { t.go(Step.RESULTS) }
+        if (access.gaps.isNotEmpty()) {
+            AccessRecovery(t, access, access.gaps)
+        } else {
+            ShareActions(t)
+        }
+        HorizontalDivider()
+        Action("Save to Gallery", secondary = true) {
+            focus.clearFocus()
+            persistName()
+            t.go(Step.GALLERY)
+        }
+        BodyCopy("Creates full-size copies in a new folder on your phone.", true)
+        if (saved) Link("Done") { t.go(Step.WELCOME) }
+        return
+    }
     val space by key(photos, access.readable) {
         produceState<SpaceEstimate?>(null) {
             if (access.readable == true) value = withContext(Dispatchers.IO) { t.app.estimateSpace(photos) }
@@ -68,26 +144,6 @@ import kotlinx.coroutines.withContext
         }
     }
     SideEffect { t.saving.previewedFolder = target.orEmpty() }
-    Title("Name your ", "album", 38)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        t.coverPhoto()?.let { CoverPrint(t, it, Modifier.size(80.dp).clip(Soft)) }
-        Text(pluralStringResource(R.plurals.save_copies, photos.size, photos.size), fontWeight = Bold)
-    }
-    val remaining = 120 - trimmed.toByteArray().size
-    OutlinedTextField(t.name, {
-        t.name = it
-        dirty = true
-    }, Modifier.fillMaxWidth(), singleLine = true, shape = Soft, label = { Text(stringResource(R.string.save_name)) },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = {
-            t.name = trimmed
-            focus.clearFocus()
-            persistName()
-        }),
-        isError = problem != null, supportingText = if (problem == null && remaining > 20) null else ({
-            Text(problem ?: pluralStringResource(R.plurals.save_remaining, remaining, remaining),
-                Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        }))
     if (problem == null) {
         when (val folder = target) {
             null -> BodyCopy("Checking folder name")
@@ -96,13 +152,6 @@ import kotlinx.coroutines.withContext
                 if (folder != trimmed) BodyCopy(stringResource(R.string.save_collision, folder))
                 BodyCopy("$ALBUM_ROOT$folder", true)
             }
-        }
-    } else if (trimmed.isNotEmpty()) {
-        val proposal = proposedAlbumName(t.name)
-        Action("Use “$proposal”", secondary = true) {
-            t.name = proposal
-            dirty = true
-            persistName()
         }
     }
     if (access.readable == false) {
@@ -130,11 +179,11 @@ import kotlinx.coroutines.withContext
     Action(pluralStringResource(R.plurals.save_button, photos.size, photos.size),
         problem == null && !target.isNullOrEmpty() && space?.insufficient == false) {
         focus.clearFocus()
-        t.saveMissing(previewedFolder = target)
+        t.saveMissing(previewedFolder = target, exportName = trimmed)
     }
 }
 
-private data class OriginalAccess(val readable: Boolean?, val refresh: () -> Unit)
+private data class OriginalAccess(val readable: Boolean?, val gaps: List<Int>, val refresh: () -> Unit)
 
 @Composable private fun originalAccess(t: Trip, photos: List<Photo>): OriginalAccess {
     var revision by remember { mutableIntStateOf(0) }
@@ -151,12 +200,16 @@ private data class OriginalAccess(val readable: Boolean?, val refresh: () -> Uni
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val readable by key(photos, revision) {
-        produceState<Boolean?>(null) {
-            value = withContext(Dispatchers.IO) { t.resolver.canReadAny(photos) }
+    val checkAll = t.page == Step.ALBUM || t.page == Step.NAME
+    val gaps by key(photos, revision, checkAll) {
+        produceState<List<Int>?>(null) {
+            value = withContext(Dispatchers.IO) {
+                if (checkAll) photos.indices.filterNot { t.resolver.canReadAny(listOf(photos[it])) }
+                else if (t.resolver.canReadAny(photos)) emptyList() else photos.indices.toList()
+            }
         }
     }
-    return OriginalAccess(readable) { revision++ }
+    return OriginalAccess(gaps?.let { it.size < photos.size }, gaps.orEmpty()) { revision++ }
 }
 
 @Composable private fun AccessRecovery(t: Trip, access: OriginalAccess, gaps: List<Int>) {

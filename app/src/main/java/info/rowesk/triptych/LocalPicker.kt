@@ -111,12 +111,12 @@ private enum class ManualFilter { ALL, CHOSEN, LEFT_OUT }
         PickerFooter(filter == ManualFilter.CHOSEN, count, {
             filter = if (filter == ManualFilter.CHOSEN) ManualFilter.ALL else ManualFilter.CHOSEN
             t.error = ""
-        }) { if (t.hasDraft) confirm = true else t.finishManual() }
+        }) { if (t.needsReplace) confirm = true else t.finishManual() }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Replace ${t.draftTitle}?") },
-        text = { Text("Triptych keeps one editable selection. Saved albums stay in Gallery.") },
+        text = { Text("This replaces your unfinished work. Albums saved in Triptych and Gallery stay in place.") },
         confirmButton = { Link("Replace selection") { confirm = false; t.finishManual() } },
         dismissButton = { Link("Cancel") { confirm = false } }
     )

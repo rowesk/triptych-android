@@ -78,7 +78,7 @@ internal fun Trip.makeCover(photo: Photo, focus: Float? = null) {
         stringResource(R.string.find_cover, t.draftTitle), modifier)
 }
 
-@Composable private fun PrintImage(photo: Photo, focus: Float?, alt: String, modifier: Modifier) {
+@Composable internal fun PrintImage(photo: Photo, focus: Float?, alt: String, modifier: Modifier) {
     val result = loadPhoto(photo, 720)
     val bitmap = result?.bitmap
     val offset = (focus ?: .5f) * 2f - 1f
@@ -98,7 +98,7 @@ internal fun Trip.makeCover(photo: Photo, focus: Float? = null) {
         if (t.saving.started) t.savedPhotos else t.album.order.map { t.album.moments[it].pick.photo }
     }
     val title = t.folder.ifBlank {
-        if (t.page == Step.NAME) t.saving.previewedFolder.ifBlank { t.name.trim() } else t.name.trim()
+        if (t.page == Step.GALLERY) t.saving.previewedFolder.ifBlank { t.name.trim() } else t.name.trim()
     }.ifBlank { "My trip" }
     var zoom by rememberSaveable { mutableIntStateOf(-1) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false,

@@ -8,7 +8,7 @@ internal data class Project(
     val album: Album, val name: String, val folder: String, val copies: Map<Int, String>,
     val pins: Set<String>, val digests: Map<String, String>, val export: JSONObject?,
     val recipe: EditRecipe? = null, val coverUri: String? = null,
-    val coverFocus: Float? = null, val updatedAt: Long = 0L
+    val coverFocus: Float? = null, val updatedAt: Long = 0L, val libraryId: String? = null
 ) {
     fun encode(): String {
         val moments = JSONArray()
@@ -23,7 +23,7 @@ internal data class Project(
         }
         return JSONObject().put("name",name).put("folder",folder).put("date",album.byDate)
             .put("shortOf", album.shortOf).put("moments",moments).put("copies",JSONObject(copies.mapKeys { it.key.toString() }))
-            .put("updatedAt",updatedAt).put("cover",coverUri?.takeIf { it in album.pickIds() })
+            .put("libraryId",libraryId).put("updatedAt",updatedAt).put("cover",coverUri?.takeIf { it in album.pickIds() })
             .put("focus",coverFocus?.toDouble())
             .put("pins",JSONArray(pins.intersect(uris)))
             .put("digests",JSONObject(digests.filterKeys { it in uris }))
@@ -73,7 +73,9 @@ internal data class Project(
             return Project(album,json.get("name") as String,folder,copies,pins,digests,json.optJSONObject("export"),
                 json.optJSONObject("recipe")?.let { runCatching { EditRecipe.decode(it) }.getOrNull() },
                 cover, json.optDouble("focus").toFloat().takeIf { cover != null && it in 0f..1f },
-                json.optLong("updatedAt"))
+                json.optLong("updatedAt"), json.optString("libraryId").takeIf { it.isNotEmpty() }?.let {
+                    java.util.UUID.fromString(it).toString()
+                })
         }
     }
 }

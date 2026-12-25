@@ -13,7 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 
-enum class Step { WELCOME, KEY, SOURCE, DATES, PLACE, APPROVE, RESULTS, PHOTO, NAME, SAVED, HELP }
+enum class Step { WELCOME, KEY, SOURCE, DATES, PLACE, APPROVE, RESULTS, PHOTO, NAME, LIBRARY, ALBUM, GALLERY, SAVED, HELP }
 data class Area(val geo: Geo, val cover: Photo, val count: Int, val frames: List<Photo> = listOf(cover))
 
 class Trip(internal val app: Application) : AndroidViewModel(app) {
@@ -81,6 +81,15 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     var saved by mutableIntStateOf(0)
     var folder by mutableStateOf("")
     var hasDraft by mutableStateOf(false)
+    internal val library = AlbumLibrary(app.noBackupFilesDir.resolve("albums"))
+    internal var albums by mutableStateOf(emptyList<AlbumEntry>())
+        private set
+    internal var libraryId by mutableStateOf<String?>(null)
+    internal val inLibrary get() = libraryId != null && !saving.started &&
+        albums.any { it.id == libraryId && it.updatedAt == draftUpdatedAt }
+    internal val needsReplace get() = hasDraft && !inLibrary && !readyToShare
+    private var beforeGallery = Step.NAME
+    private var beforeAlbum = Step.LIBRARY
     var hasImport by mutableStateOf(false)
     var temporaryAccess by mutableStateOf(false)
         private set
@@ -102,7 +111,10 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     fun go(step: Step) {
         viewingAlbum = false
         if (step == Step.HELP && page != Step.HELP) beforeHelp = page
-        if (page == Step.SAVED && step != page) sharing.reset()
+        if (step == Step.GALLERY && page != step) beforeGallery = page
+        if (step == Step.ALBUM && page != Step.GALLERY && page != Step.ALBUM)
+            beforeAlbum = if (page == Step.WELCOME) Step.WELCOME else Step.LIBRARY
+        if (page != step && (page == Step.SAVED || page == Step.NAME || page == Step.ALBUM)) sharing.reset()
         if (page == Step.APPROVE && step == Step.WELCOME && hasImport) rememberImport()
         error = ""
         page = step
@@ -143,7 +155,9 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         go(when (page) {
             Step.KEY -> afterKey
             Step.HELP -> beforeHelp
-            Step.WELCOME,Step.SOURCE,Step.RESULTS,Step.SAVED -> Step.WELCOME
+            Step.WELCOME,Step.SOURCE,Step.RESULTS,Step.SAVED,Step.LIBRARY -> Step.WELCOME
+            Step.GALLERY -> beforeGallery
+            Step.ALBUM -> beforeAlbum
             Step.DATES -> Step.SOURCE
             Step.PLACE -> Step.DATES
             Step.APPROVE -> if (fromPicker) Step.SOURCE else if (usePlace && areas.isNotEmpty()) Step.PLACE else Step.DATES
@@ -166,10 +180,10 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
 
     private fun project() = Project(album,name,folder,copies,editor.pins,editor.digests,saving.toJson(),
         editor.refinement?.let { EditRecipe(it.id,it.applied,editor.removed) },
-        coverUri, coverFocus, System.currentTimeMillis())
+        coverUri, coverFocus, maxOf(System.currentTimeMillis(), draftUpdatedAt + 1), libraryId)
 
     // A pending MediaStore row must never be published if commit failed.
-    private fun storeDraft(encoded: String): Boolean {
+    private fun storeDraft(encoded: String?): Boolean {
         val edit = prefs.edit()
         edit.putString("draft",encoded)
         return edit.commit()
@@ -192,6 +206,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
 
     private fun install(p: Project) {
         saving.restore(p.export,p.folder,p.copies,p.album.moments.size)
+        libraryId = p.libraryId?.takeIf { id -> albums.any { it.id == id } }
         album = p.album
         coverUri = p.coverUri
         coverFocus = p.coverFocus
@@ -234,6 +249,10 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     private suspend fun readProject() {
         val raw = prefs.getString("draft",null) ?: return
         val parsed = withContext(storage) { Project.decode(raw) }
+        loadAlbum(parsed)
+    }
+
+    private suspend fun loadAlbum(parsed: Project) {
         val state = withContext(storage) { parsed.recipe?.let { readPool(it) } }
         install(parsed)
         if (state != null) {
@@ -244,11 +263,69 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun saveAlbum() {
+        if (saving.started || album.moments.isEmpty() || nameFeedback(name) != null) return
+        work("Saving your album") {
+            val record = project().copy(name = name.trim(), export = null,
+                libraryId = libraryId ?: java.util.UUID.randomUUID().toString())
+            val linked = withContext(storage) {
+                val encoded = library.save(record)
+                storeDraft(encoded)
+            }
+            albums = listOf(record.entry()) + albums.filterNot { it.id == record.libraryId }
+            libraryId = record.libraryId
+            draftUpdatedAt = record.updatedAt
+            name = record.name
+            draftTitle = name
+            hasDraft = true
+            go(Step.ALBUM)
+            if (!linked) error = "Album saved. Reopen it from My albums if your last draft looks different."
+        }
+    }
+
+    internal fun openAlbum(id: String) {
+        work("Opening your album") {
+            val record = withContext(storage) {
+                val saved = library.read(id)
+                if (!storeDraft(saved.encode())) throw ReviewError("Free some space to open this album.")
+                saved
+            }
+            loadAlbum(record)
+            tidyLibrary()
+            go(Step.ALBUM)
+        }
+    }
+
+    internal fun removeAlbum(id: String) {
+        work("Removing album") {
+            val clear = libraryId == id && inLibrary
+            withContext(storage) {
+                if (clear && !storeDraft(null))
+                    throw ReviewError("Couldn’t clear your last album. Try again.")
+                library.remove(id)
+            }
+            albums = albums.filterNot { it.id == id }
+            if (clear) resetDraft() else if (libraryId == id) libraryId = null
+            tidyLibrary()
+            if (albums.isEmpty()) go(Step.WELCOME)
+        }
+    }
+
+    private suspend fun tidyLibrary() {
+        val keep = draftGrants()
+        imports.direct.mapTo(keep) { it.uri }
+        val pool = editor.refinement?.id
+        withContext(storage) {
+            prunePools(pool)
+            runCatching { releaseExcept(keep) }
+        }
+    }
+
     fun restore() {
         work("Checking your album") {
             if (!hasDraft) readProject()
             if (!hasDraft) throw ReviewError("There’s no saved selection on this phone.")
-            go(if (saving.started) Step.SAVED else Step.RESULTS)
+            go(if (saving.started) Step.SAVED else if (inLibrary) Step.ALBUM else Step.RESULTS)
             if (saving.started) verifyCopies()
         }
     }
@@ -256,8 +333,10 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
     fun onResume() {
         if (!loaded) {
             loaded = true
-            if (!prefs.contains("draft") && !manifest.baseFile.exists() && !app.noBackupFilesDir.resolve("selection.json.bak").exists()) return
+            if (!library.exists && !prefs.contains("draft") &&
+                !manifest.baseFile.exists() && !app.noBackupFilesDir.resolve("selection.json.bak").exists()) return
             work("Opening your trip") {
+                albums = withContext(storage) { library.entries() }
                 try {
                     readProject()
                     if (saving.started) verifyCopies()
@@ -375,10 +454,24 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         return complete
     }
     private fun releaseExcept(keep: Set<String>) {
-        resolver.persistedUriPermissions.filterNot { it.uri.toString() in keep }.forEach {
+        val unused = resolver.persistedUriPermissions.associateBy { it.uri.toString() }.toMutableMap()
+        unused.keys.removeAll(keep)
+        for (entry in albums) {
+            if (unused.isEmpty()) return
+            val saved = library.read(entry.id)
+            saved.album.moments.forEach { moment -> moment.frames.forEach { unused.remove(it.photo.uri) } }
+            saved.recipe?.let { readPool(it) }?.candidates?.forEach { unused.remove(it.photo.uri) }
+        }
+        unused.values.forEach {
             runCatching { resolver.releasePersistableUriPermission(it.uri,Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         }
     }
+    private fun draftGrants(): MutableSet<String> {
+        val keep = album.moments.flatMap { it.frames }.mapTo(hashSetOf()) { it.photo.uri }
+        editor.refinement?.candidates?.mapTo(keep) { it.photo.uri }
+        return keep
+    }
+
     fun discardImport() {
         writer?.cancel()
         clearThumbs()
@@ -396,9 +489,7 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         tags = emptyMap()
         areas = emptyList()
         editor.clearManual()
-        val keep = album.moments.flatMap { it.frames }.mapTo(hashSetOf()) { it.photo.uri }
-        // Keep existing grants for the local pool while this draft can be refined.
-        editor.refinement?.candidates?.mapTo(keep) { it.photo.uri }
+        val keep = draftGrants()
         // Finish explicit deletion even if the activity closes immediately.
         CoroutineScope(storage).launch {
             manifest.delete()
@@ -413,10 +504,18 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         prefs.edit { clear() }
         CoroutineScope(storage).launch { prunePools(null) }
         reviewState.reset()
+        resetDraft()
+        Reminders.cancel(app)
+        lastErrorCode = ""
+        discardImport()
+        go(Step.WELCOME)
+    }
+
+    private fun resetDraft() {
+        libraryId = null
         saving.reset()
         sharing.reset()
         editor.reset()
-        Reminders.cancel(app)
         hasDraft = false
         draftUpdatedAt = 0L
         coverUri = null
@@ -427,9 +526,6 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         folder = ""
         name = ""
         draftTitle = ""
-        lastErrorCode = ""
-        discardImport()
-        go(Step.WELCOME)
     }
     override fun onCleared() {
         key = ""

@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = if (wide) 1080.dp else 620.dp).fillMaxSize()) {
             if (page != Step.WELCOME && !working) {
-                val home = (page == Step.RESULTS && !t.editor.browsing && t.editor.refinement?.editing != true) || page == Step.SAVED
+                val home = (page == Step.RESULTS && !t.editor.browsing && t.editor.refinement?.editing != true) || page == Step.SAVED || page == Step.LIBRARY
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Link(stringResource(if (home) R.string.find_home else R.string.find_back)) { t.back() }
@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                     page == Step.RESULTS -> Results(t)
                     page == Step.PHOTO -> Compare(t)
                     page == Step.WELCOME -> Home(t, library)
+                    page == Step.LIBRARY -> Library(t)
                     page == Step.PLACE -> Places(t, library)
                     else -> Column(Modifier.fillMaxWidth().verticalScroll(if (page == Step.SAVED) savedScroll else rememberScrollState())
                         .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 32.dp),
@@ -89,7 +90,7 @@ class MainActivity : ComponentActivity() {
                             Step.KEY -> Key(t)
                             Step.SOURCE -> Source(t, library)
                             Step.DATES -> Dates(t, library)
-                            Step.NAME -> Name(t)
+                            Step.NAME, Step.GALLERY, Step.ALBUM -> Name(t)
                             Step.SAVED -> Saved(t)
                             Step.HELP -> Help(t)
                             else -> Unit

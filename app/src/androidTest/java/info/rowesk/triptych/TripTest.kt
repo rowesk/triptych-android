@@ -67,11 +67,14 @@ class TripTest {
         context.openFileOutput("$name.png",0).use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
         screen.recycle()
     }
+    private val linked = mutableSetOf<String>()
+
     @After fun clean(){
         ui.runOnIdle {
             created.addAll(trip.savedPhotos.map { Uri.parse(it.uri) })
             trip.clearProject()
         }
+        linked.forEach { trip.library.remove(it) }
         created.distinct().forEach { resolver.delete(it,null,null) }
     }
 
@@ -152,12 +155,21 @@ class TripTest {
         ui.onNode(hasSetTextAction()).performTextReplacement(folder)
         ui.onNode(hasSetTextAction()).performImeAction()
         ui.waitForIdle()
-        ui.waitUntil(5000) { ui.onAllNodes(hasText("Save 20 copies") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         capture("name")
+        val beforeSave = mediaCount()
+        ui.onNodeWithText("Save album").performScrollTo().performClick()
+        onScreen(Step.ALBUM)
+        linked.add(requireNotNull(trip.libraryId))
+        assertTrue(trip.inLibrary)
+        assertEquals(beforeSave, mediaCount())
+        capture("saved")
+        ui.onNodeWithText("Save to Gallery").performScrollTo().performClick()
+        ui.waitUntil(5000) { ui.onAllNodes(hasText("Save 20 copies") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        capture("gallery-export")
         ui.onNodeWithText("Save 20 copies").performScrollTo().assertIsDisplayed().performClick()
         onScreen(Step.SAVED)
         assertEquals(trip.error,20,trip.saved)
-        capture("saved")
+        capture("gallery-saved")
         assertEquals("$folder (2)",resolver.freeName(folder))
         fun read(uri:Uri)=resolver.openInputStream(uri)!!.use { it.readBytes() }
         val copies=trip.savedPhotos
@@ -615,6 +627,7 @@ class TripTest {
         ui.onNodeWithText("View album").performScrollTo().performClick()
         waitFor(hasContentDescription("Photo 1 of 4"))
         click("Close")
+        ui.onNodeWithText("Save to Gallery").performScrollTo().performClick()
         waitFor(hasText("Save 4 copies") and isEnabled())
         ui.onNodeWithText("Save 4 copies").performScrollTo().performClick()
         onScreen(Step.SAVED)
@@ -688,8 +701,182 @@ class TripTest {
             assertEquals(album, trip.album)
         }
         ui.onNodeWithText("Name and save").performScrollTo().performClick()
+        ui.onNodeWithText("Save to Gallery").performScrollTo().performClick()
         val button = hasText("Save 6 copies") and isEnabled()
         ui.waitUntil(6000) { ui.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(button).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun mediaCount() = resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media._ID), null, null, null)!!.use { it.count }
+
+    @Test fun linkedAlbumsSurviveNewTripsAndShareWithoutGallery() {
+        val photos = (0..3).map { resolver.picked(seed(it)) }
+        val count = mediaCount()
+        val originals = photos.map { readPhoto(it.uri) }
+        fun newTrip(picks: List<Photo>) {
+            val candidates = picks.map { resolver.measure(it) }
+            ui.runOnIdle {
+                trip.work("Selecting") { trip.acceptLocal(manualAlbum(picks), candidates, emptyMap()) }
+            }
+            onScreen(Step.RESULTS)
+            ui.runOnIdle {
+                trip.name = "Italian summer"
+                trip.makeCover(picks.last(), .3f)
+                trip.go(Step.NAME)
+            }
+        }
+        fun save(): String {
+            ui.onNodeWithText("Save album").performScrollTo().performClick()
+            onScreen(Step.ALBUM)
+            return requireNotNull(trip.libraryId).also { linked.add(it) }
+        }
+        newTrip(photos.take(3))
+        capture("linked-name")
+        val first = save()
+        capture("linked-saved")
+        assertTrue(trip.inLibrary)
+        assertFalse(trip.needsReplace)
+        val pool = trip.editor.refinement!!.id
+        ui.onNodeWithText("Share 3 photos").performScrollTo().performClick()
+        ui.waitUntil(15000) { trip.progress.isEmpty() && trip.sharing.prepared != null }
+        val prepared = trip.sharing.prepared!!
+        assertEquals(photos.take(3).map { it.uri }, prepared.sources.values.toList())
+        assertEquals(ShareFormat.JPEG, prepared.format)
+        assertTrue(prepared.files.all { it.canonicalPath.startsWith(context.cacheDir.canonicalPath) })
+        click("Cancel")
+        ui.onNodeWithText("Export offline webpage").performScrollTo().performClick()
+        ui.waitUntil(15000) { trip.progress.isEmpty() && trip.sharing.prepared != null }
+        assertTrue(trip.sharing.prepared!!.files.single().readText().contains("Italian summer"))
+        click("Cancel")
+        ui.runOnIdle { trip.go(Step.WELCOME) }
+        newTrip(photos.drop(2))
+        val second = save()
+        assertNotEquals(first, second)
+        val fresh = ui.runOnIdle { Trip(trip.app).apply { onResume() } }
+        ui.waitUntil(10000) { fresh.progress.isEmpty() }
+        assertEquals(listOf(second, first), fresh.albums.map { it.id })
+        assertTrue(fresh.inLibrary)
+        assertEquals(second, fresh.libraryId)
+        ui.runOnIdle { trip.clearProject() }
+        assertFalse(trip.hasDraft)
+        ui.onNodeWithText("My albums").performScrollTo().performClick()
+        onScreen(Step.LIBRARY)
+        capture("linked-library")
+        ui.onNodeWithText("3 photos").performClick()
+        onScreen(Step.ALBUM)
+        assertEquals(first, trip.libraryId)
+        assertEquals(pool, trip.editor.refinement!!.id)
+        assertEquals(photos[2], trip.coverPhoto())
+        assertEquals(.3f, trip.coverFocus)
+        assertEquals(photos.take(3).map { it.uri }, trip.album.order.indices.map { trip.pickAt(it).uri })
+        click("Edit album")
+        onScreen(Step.RESULTS)
+        ui.runOnIdle { trip.makeCover(photos[0]); trip.go(Step.LIBRARY) }
+        assertTrue(trip.needsReplace)
+        ui.onNodeWithText("2 photos").performClick()
+        ui.onNodeWithText("Replace and open").assertExists()
+        click("Cancel")
+        assertEquals(first, trip.libraryId)
+        assertEquals(photos[0], trip.coverPhoto())
+        assertEquals(photos[2].uri, trip.library.read(first).coverUri)
+        ui.runOnIdle { trip.go(Step.NAME) }
+        ui.onNodeWithText("Save changes").performScrollTo().performClick()
+        onScreen(Step.ALBUM)
+        assertEquals(photos[0].uri, trip.library.read(first).coverUri)
+        assertEquals(2, trip.library.entries().size)
+        ui.runOnIdle { trip.back() }
+        ui.onAllNodesWithContentDescription("Options for Italian summer")[0].performClick()
+        click("Remove album")
+        click("Remove from Triptych")
+        ui.waitUntil(10000) { trip.albums.size == 1 && trip.progress.isEmpty() }
+        assertEquals(second, trip.library.entries().single().id)
+        assertFalse(trip.hasDraft)
+        assertEquals(count, mediaCount())
+        photos.forEachIndexed { i, photo -> assertArrayEquals(originals[i], readPhoto(photo.uri)) }
+        assertFalse(context.noBackupFilesDir.resolve("edit-pools/$pool").exists())
+    }
+
+    @Test fun linkedAlbumRejectsChangedPhotoAndOffersRepairForMissingPhoto() {
+        val photos = (0..1).map { resolver.picked(seed(it)) }
+        val hashes = photos.associate { it.uri to resolver.measure(it).digest }
+        ui.runOnIdle {
+            trip.album = manualAlbum(photos)
+            trip.editor.digests = hashes
+            trip.name = "Two photos"
+            trip.go(Step.NAME)
+            trip.saveAlbum()
+        }
+        onScreen(Step.ALBUM)
+        linked.add(requireNotNull(trip.libraryId))
+        ui.runOnIdle {
+            trip.editor.digests = hashes + (photos.first().uri to "changed")
+            trip.share()
+        }
+        ui.waitUntil(10000) { trip.progress.isEmpty() }
+        assertTrue(trip.error, trip.error.contains("Photo 1 changed"))
+        assertNull(trip.sharing.prepared)
+        assertEquals(1, resolver.delete(Uri.parse(photos.last().uri), null, null))
+        created.remove(Uri.parse(photos.last().uri))
+        ui.runOnIdle { trip.openAlbum(linked.single()) }
+        onScreen(Step.ALBUM)
+        ui.waitUntil(10000) { ui.onAllNodesWithText("Find original for photo 2").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Share 2 photos").assertDoesNotExist()
+        assertEquals(2, trip.album.moments.size)
+        assertTrue(trip.inLibrary)
+
+        val replacement = seed(1)
+        ui.runOnIdle { trip.relink(1, replacement, trip.saving.id) }
+        onScreen(Step.ALBUM)
+        assertEquals(replacement.toString(), trip.pickAt(1).uri)
+        ui.onNodeWithText("Save changes").performScrollTo().performClick()
+        ui.waitUntil(10000) { trip.progress.isEmpty() && trip.inLibrary }
+        assertEquals(replacement.toString(), trip.library.read(linked.single()).album.moments[1].pick.photo.uri)
+    }
+
+    private fun readPhoto(source: String) = resolver.openInputStream(Uri.parse(source))!!.use { it.readBytes() }
+
+    @Test fun failedGalleryExportAndAlbumRemovalPreserveOriginalsAndPublishedCopies() {
+        // The app owns these media rows and could delete them. Compare the actual bytes
+        // after each cleanup, so Android's protection of other apps' files cannot mask a bug.
+        val original = resolver.picked(seed(0, true))
+        val bytes = readPhoto(original.uri)
+        val title = "Original safety $stamp"
+        val count = mediaCount()
+        ui.runOnIdle {
+            trip.album = manualAlbum(listOf(original))
+            trip.name = title
+            trip.go(Step.NAME)
+            trip.saveAlbum()
+        }
+        onScreen(Step.ALBUM)
+        val id = requireNotNull(trip.libraryId)
+        linked.add(id)
+        ui.runOnIdle {
+            trip.go(Step.GALLERY)
+            trip.editor.digests = mapOf(original.uri to "mismatch")
+            trip.save()
+        }
+        onScreen(Step.SAVED)
+        assertTrue(trip.saving.problems.getValue(0).contains("changed"))
+        assertEquals(0, trip.saved)
+        assertEquals(count, mediaCount())
+        assertArrayEquals(bytes, readPhoto(original.uri))
+        val digest = resolver.measure(original).digest
+        ui.runOnIdle {
+            trip.editor.digests = mapOf(original.uri to digest)
+            trip.save()
+        }
+        ui.waitUntil(15000) { trip.progress.isEmpty() && trip.saved == 1 }
+        val published = trip.copies.getValue(0)
+        created.add(Uri.parse(published))
+        assertNotEquals(original.uri, published)
+        assertArrayEquals(bytes, readPhoto(published))
+        ui.runOnIdle { trip.removeAlbum(id) }
+        ui.waitUntil(10000) { trip.progress.isEmpty() && trip.albums.none { it.id == id } }
+        ui.runOnIdle { trip.clearProject() }
+        assertEquals(count + 1, mediaCount())
+        assertArrayEquals(bytes, readPhoto(original.uri))
+        assertArrayEquals(bytes, readPhoto(published))
     }
 }

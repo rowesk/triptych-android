@@ -24,6 +24,16 @@ class ProjectTest {
         assertEquals(project, Project.decode(project.encode()))
     }
 
+    @Test fun savedAlbumKeepsChosenAlternativeAndCoverWithoutExportState() {
+        val id = java.util.UUID.randomUUID().toString()
+        val saved = project.copy(libraryId = id, folder = "", copies = emptyMap(),
+            coverUri = second.uri, coverFocus = .65f, updatedAt = 100L)
+        val restored = Project.decode(saved.encode())
+        assertEquals(saved, restored)
+        assertEquals(AlbumEntry(id, "Paris", 1, second, .65f, 100L, null), restored.entry())
+        assertNull(Project.decode(project.encode()).libraryId)
+    }
+
     @Test fun corruptedSelectionsCannotReachTheViewer() {
         fun invalid(change: (JSONObject) -> Unit) {
             val json = JSONObject(project.encode()).also(change)
@@ -33,6 +43,7 @@ class ProjectTest {
         invalid { it.getJSONObject("copies").put("-1","content://other/1") }
         invalid { it.put("moments",JSONArray()) }
         invalid { it.put("folder","../other") }
+        invalid { it.put("libraryId","../other") }
         invalid { it.getJSONArray("moments").apply { put(getJSONObject(0)) } }
         invalid { it.getJSONArray("moments").getJSONObject(0).getJSONArray("frames").getJSONArray(0).put(0,"file:///tmp") }
     }

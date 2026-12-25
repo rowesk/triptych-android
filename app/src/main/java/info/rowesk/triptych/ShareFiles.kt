@@ -46,7 +46,7 @@ private inline fun <T> forPhoto(position: Int, block: () -> T): T {
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        throw ReviewError("Could not prepare photo ${position + 1}. Check the saved copy and free space, or leave it out.")
+        throw ReviewError("Could not prepare photo ${position + 1}. Check photo access and free space, or leave it out.")
     }
 }
 

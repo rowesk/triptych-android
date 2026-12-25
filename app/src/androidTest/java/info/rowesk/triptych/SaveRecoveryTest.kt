@@ -290,7 +290,7 @@ class SaveRecoveryTest {
         ui.onNodeWithText("Use “$albumName”").performScrollTo().performClick()
         ui.runOnIdle { trip.back() }
         assertEquals(albumName, trip.name)
-        ui.runOnIdle { trip.go(Step.NAME) }
+        ui.runOnIdle { trip.go(Step.GALLERY) }
         ui.waitUntil(10_000) {
             ui.onAllNodes(hasText("Save 1 copy") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
@@ -316,7 +316,7 @@ class SaveRecoveryTest {
         assertFalse(resolver.canReadAny(listOf(first, second)))
         // Force a fresh access check with the same originals.
         ui.runOnIdle { trip.go(Step.RESULTS) }
-        ui.runOnIdle { trip.go(Step.NAME) }
+        ui.runOnIdle { trip.go(Step.GALLERY) }
         ui.waitUntil(10_000) {
             ui.onAllNodesWithText("Restore photo access").fetchSemanticsNodes().isNotEmpty()
         }

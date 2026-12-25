@@ -74,12 +74,32 @@ class ShareState(private val app: Context) {
 }
 
 private suspend fun Trip.checkShare(previous: PreparedShare? = null) {
-    verifyCopies()
-    if (!readyToShare || (previous != null && copies != previous.sources)) {
-        sharing.reset()
-        val missing = album.order.indices.firstOrNull { it !in copies && it !in saving.omitted }
-        val problem = if (missing == null) "The album changed." else "Check saved photo ${missing + 1}."
-        throw ReviewError("$problem Repair any missing copies or leave them out before sharing.")
+    if (saving.started) {
+        verifyCopies()
+        if (!readyToShare || (previous != null && copies != previous.sources)) {
+            sharing.reset()
+            val missing = album.order.indices.firstOrNull { it !in copies && it !in saving.omitted }
+            val problem = if (missing == null) "The album changed." else "Check saved photo ${missing + 1}."
+            throw ReviewError("$problem Repair any missing copies or leave them out before sharing.")
+        }
+    } else {
+        if (previous != null && previous.sources != shareSources()) {
+            sharing.reset()
+            throw ReviewError("Your picks changed. Prepare the share again.")
+        }
+        val photos = album.order.indices.map { pickAt(it) to expectedFingerprint(it) }
+        if (photos.isEmpty()) throw ReviewError("Choose photos first.")
+        val invalid = withContext(Dispatchers.IO) {
+            photos.indexOfFirst { (photo, expected) ->
+                ensureActive()
+                val actual = runCatching { resolver.measure(photo).digest }.getOrNull()
+                actual == null || expected != null && expected != actual
+            }
+        }
+        if (invalid >= 0) {
+            sharing.reset()
+            throw ReviewError("Photo ${invalid + 1} changed or is unavailable. Restore access or replace it before sharing.")
+        }
     }
     if (previous != null && withContext(Dispatchers.IO) {
             previous.files.any { !it.canRead() || it.length() == 0L } ||
@@ -90,13 +110,20 @@ private suspend fun Trip.checkShare(previous: PreparedShare? = null) {
     }
 }
 
+private fun Trip.shareSources() = if (saving.started) copies.toSortedMap()
+    else album.order.indices.associateWith { pickAt(it).uri }
+
+private val Trip.shareTitle get() = folder.ifBlank { name.trim().ifBlank { "My trip" } }
+private val Trip.canPrepareShare get() = if (saving.started) page == Step.SAVED
+    else page == Step.ALBUM || page == Step.NAME
+
 fun Trip.share(format: ShareFormat = ShareFormat.JPEG) {
-    if (page != Step.SAVED) return
-    work("Checking saved photos", true) {
+    if (!canPrepareShare) return
+    work("Checking photos", true) {
         sharing.reset()
         checkShare()
-        val sources = copies.toSortedMap()
-        val title = folder
+        val sources = shareSources()
+        val title = shareTitle
         val cover = coverIndex()
         val focus = coverFocus
         progress = if (format == ShareFormat.GALLERY) "Preparing the offline gallery" else "Preparing photos"
@@ -115,8 +142,8 @@ fun Trip.share(format: ShareFormat = ShareFormat.JPEG) {
 }
 
 private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
-    if (prepared !== sharing.prepared || page != Step.SAVED) return
-    work("Checking saved photos") {
+    if (prepared !== sharing.prepared || !canPrepareShare) return
+    work("Checking photos") {
         checkShare(prepared)
         if (destination == null) {
             sharing.openChooser = true
@@ -147,9 +174,11 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
     val save = rememberLauncherForActivityResult(CreateDocument("text/html")) { uri ->
         if (uri != null && prepared?.format == ShareFormat.GALLERY) t.send(prepared, uri)
     }
-    Action("Share ${photoCount(t.saved)}", secondary = true) { t.share() }
-    BodyCopy("Keep your order in one offline HTML file. Anyone with the file can see the title and photos.", true)
-    Action("Save gallery file", secondary = true) { t.share(ShareFormat.GALLERY) }
+    Action("Share ${photoCount(if (t.saving.started) t.saved else t.album.moments.size)}", secondary = true) { t.share() }
+    if (t.saving.started) {
+        BodyCopy("Keep your order in one offline HTML file. Anyone with the file can see the title and photos.", true)
+        Action("Save gallery file", secondary = true) { t.share(ShareFormat.GALLERY) }
+    } else Link("Export offline webpage") { t.share(ShareFormat.GALLERY) }
     state.savedFile?.let { saved ->
         val filename = saved.name ?: "Gallery file"
         val destination = saved.folder?.let { " in $it" }.orEmpty()
@@ -163,7 +192,7 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
     }
 
     if (prepared == null) return
-    if (prepared.sources != t.copies) {
+    if (prepared.sources != t.shareSources()) {
         LaunchedEffect(prepared) { state.reset() }
         return
     }
@@ -202,9 +231,9 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
                 when (prepared.format) {
                     ShareFormat.JPEG -> BodyCopy("Triptych removes the original photo metadata, including location and camera details, and strips motion. JPEG stills keep up to 2,048 pixels on the longest side.")
                     ShareFormat.ORIGINAL -> Note("Include private details?",
-                        "These full-size saved files may include exact GPS locations, dates, camera details and motion footage.")
+                        "These full-size files may include exact GPS locations, dates, camera details and motion footage.")
                     ShareFormat.GALLERY -> {
-                        BodyCopy("This HTML file includes \"${t.folder}\" and JPEG stills up to 1,600 pixels. It omits original metadata and motion. The title and filename could reveal a location.")
+                        BodyCopy("This HTML file includes \"${t.shareTitle}\" and JPEG stills up to 1,600 pixels. It omits original metadata and motion. The title and filename could reveal a location.")
                         BodyCopy("Some apps block HTML or only show a static page. Open the file in a browser for full controls. This creates no public link.", true)
                         Action("Preview offline", secondary = true) { preview = true }
                     }
@@ -226,7 +255,7 @@ private fun Trip.send(prepared: PreparedShare, destination: Uri? = null) {
                     ShareFormat.GALLERY -> {
                         BodyCopy("You can change the filename in the next step.", true)
                         Action("Choose where to save") {
-                            try { save.launch(galleryFilename(t.folder)) }
+                            try { save.launch(galleryFilename(t.shareTitle)) }
                             catch (_: Exception) { state.problem = "No file picker is available. Try another app." }
                         }
                         Action("Send gallery file", secondary = true) { t.send(prepared) }
