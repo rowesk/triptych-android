@@ -1,6 +1,6 @@
 # Triptych privacy
 
-This guide covers the Android app on this branch. In **Help and privacy**, you can find the installed version, model and limits. If you see an error, copy the status code, for example `TRIP-APPROVE`. It identifies the screen that showed your last message. Triptych keeps that code in memory and sends no diagnostic reports. Leave photos, file links and keys out of support messages.
+This guide covers Triptych for Android. In **Help and privacy**, you can find the installed version, model and limits. If you see an error, copy the status code, for example `TRIP-APPROVE`. It identifies the screen that showed your last message. Triptych keeps that code in memory and sends no diagnostic reports. Leave photos, file links and keys out of support messages.
 
 ## Choosing photos
 

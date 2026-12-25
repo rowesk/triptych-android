@@ -1,4 +1,4 @@
-# Triptych Offline experiment
+# How Triptych picks photos offline
 
 The standard app defaults to local selection. Settings offers optional API review. For a separate app without network access, build with `-PofflineOnly` to install `info.rowesk.triptych.offline`. Its manifest removes Android’s INTERNET permission after library merging. The selection screen has no key entry or paid action. The app can read local photos, choose and swap highlights, and save copies without connectivity. A separate cloud gallery provider may require connectivity to supply an original.
 

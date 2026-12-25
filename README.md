@@ -2,9 +2,13 @@
   <img src="docs/cover.webp" width="100%" alt="Triptych for Android. Your holiday, beautifully edited.">
 </p>
 
-# Triptych for Android
+<p align="center">
+  <strong><a href="https://github.com/rowesk/triptych-android/releases/latest/download/Triptych.apk">Download Triptych for Android</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/rowesk/triptych-android/releases/latest">Release notes</a>
+  &nbsp; · &nbsp; <a href="docs/PRIVACY.md">Privacy</a>
+</p>
 
-On this branch, Triptych picks your album on your phone by default. It runs on Android 10 or newer. The public GitHub release still uses the original picker. [See the benchmark and limitations](docs/OFFLINE.md).
+<p align="center"><sub>Android 10 or newer &nbsp; · &nbsp; Works offline &nbsp; · &nbsp; No account required</sub></p>
 
 ## The holiday edit
 
@@ -26,11 +30,11 @@ These Android 15 emulator screenshots show the offline picker running on the gen
 
 ## How it chooses
 
-Triptych runs bundled Google ML Kit models on approved previews. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. The picker balances visual quality, time and variety. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
+Triptych runs bundled Google ML Kit models on approved previews. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. Triptych checks for lost detail in highlights and shadows, distracting edges and repeated views. It keeps outings in order and mixes wide views, people and details within each outing. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
 
 In **Settings**, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. **Pick on this phone** still runs locally.
 
-The standard build has internet permission. The optional offline-only build removes it. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md).
+The standard build has internet permission. The optional offline-only build removes it. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md) · [How the picker works and where it struggles](docs/OFFLINE.md)
 
 <details>
 <summary><strong>Build and test from source</strong></summary>
