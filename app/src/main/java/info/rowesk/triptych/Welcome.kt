@@ -1,7 +1,7 @@
 package info.rowesk.triptych
 
 import android.content.Context
-import android.content.Intent
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -15,7 +15,6 @@ import androidx.compose.ui.res.*
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import androidx.core.content.edit
-import androidx.core.net.toUri
 
 private enum class Confirm { REPLACE, FORGET, DISCARD }
 
@@ -55,16 +54,16 @@ private enum class Confirm { REPLACE, FORGET, DISCARD }
                     if (t.hasImport) confirm = Confirm.REPLACE else t.start()
                 }
                 if (!returning) BodyCopy(stringResource(R.string.find_welcome_detail))
-                if (!t.hasKey) BodyCopy(stringResource(R.string.find_account_detail), true)
+                BodyCopy("Pick on this phone works offline. No account needed.", true)
+                if (BuildConfig.CLOUD_AVAILABLE) Link("Settings") { t.addKey(Step.WELCOME) }
                 ReminderSummary(t)
                 if (!t.hasImport && library.canSuggest && library.scope != PhotoScope.NONE &&
                     suggestionsEnabled(context) && !hasReminder()) SuggestDates(t, library.revision)
                 Link(stringResource(R.string.find_help)) { t.go(Step.HELP) }
-                if (returning || t.hasKey) {
+                if (returning) {
                     HorizontalDivider()
                     Link(stringResource(if (manage) R.string.find_done else R.string.find_manage)) { manage = !manage }
                     if (manage) {
-                        if (t.hasKey) Link(stringResource(R.string.find_forget_key)) { t.forget() }
                         if (t.hasImport) Link(stringResource(R.string.find_discard)) { confirm = Confirm.DISCARD }
                         if (returning) Link(stringResource(R.string.find_forget)) { confirm = Confirm.FORGET }
                     }
@@ -167,21 +166,34 @@ internal fun setSuggestionsEnabled(context: Context, enabled: Boolean) {
 @Composable internal fun Key(t: Trip) {
     // Keep pasted credentials out of saved instance state, including during rotation.
     var input by remember { mutableStateOf("") }
-    val context = LocalContext.current
-    Label(stringResource(R.string.find_account))
-    Title(stringResource(R.string.find_add_your), stringResource(R.string.find_key), 36)
-    BodyCopy(stringResource(R.string.find_balance))
-    OutlinedTextField(input, { input = it.take(520) }, Modifier.fillMaxWidth(),
-        label = { Text(stringResource(R.string.find_key_label)) },
-        placeholder = { Text(stringResource(R.string.find_key_hint)) },
+    var selected by remember { mutableStateOf(t.provider) }
+    Title("Settings", size = 36)
+    Note("On this phone · Default", "Photos are picked locally. Adding a key gives you a separate review button. You decide each time whether to send previews.")
+    if (t.hasKey) {
+        BodyCopy("${t.provider.title} is available for this session.")
+        Link("Remove API key") { t.forget() }
+    }
+    Text("Optional AI review", fontWeight = Bold)
+    Provider.entries.forEach { option ->
+        Row(Modifier.fillMaxWidth().selectable(selected == option, role = androidx.compose.ui.semantics.Role.RadioButton) {
+            selected = option
+            input = ""
+            t.error = ""
+        }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(selected == option, null)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(option.title, fontWeight = Bold)
+                BodyCopy(option.company, true)
+            }
+        }
+    }
+    OutlinedTextField(input, { input = it.take(513) }, Modifier.fillMaxWidth(),
+        label = { Text("${selected.company} API key") },
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
         singleLine = true, shape = Soft)
-    Action(stringResource(R.string.find_use_key), input.isNotBlank()) { t.acceptKey(input) }
-    Note(stringResource(R.string.find_session), stringResource(R.string.find_session_detail))
-    Link(stringResource(R.string.find_create_key)) {
-        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "https://platform.openai.com/api-keys".toUri())) }
-            .onFailure { t.error = context.getString(R.string.find_browser) }
-    }
-    Link(stringResource(R.string.find_return)) { t.back() }
+    BodyCopy("Your ${selected.company} account pays for reviews. The key stays in memory until you remove it or Android closes the app. Saving a key replaces any previous one.", true)
+    Action("Use this key", input.isNotBlank()) { t.acceptKey(input, selected) }
+    Link("Cancel") { t.back() }
 }

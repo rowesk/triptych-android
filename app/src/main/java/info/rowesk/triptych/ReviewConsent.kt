@@ -8,15 +8,15 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.core.net.toUri
 
 @Composable
-private fun CheckUsage() {
+private fun CheckUsage(t: Trip) {
     val context = LocalContext.current
     var unavailable by remember { mutableStateOf(false) }
-    Link("Check OpenAI usage in browser") {
+    Link("Check ${t.provider.company} usage in browser") {
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, "https://platform.openai.com/usage".toUri()))
+            context.startActivity(Intent(Intent.ACTION_VIEW, t.provider.console.toUri()))
         }.onFailure { unavailable = true }
     }
-    if (unavailable) BodyCopy("Open platform.openai.com/usage on a device with a browser.")
+    if (unavailable) BodyCopy("Open ${t.provider.console} on a device with a browser.")
 }
 
 @Composable
@@ -32,15 +32,15 @@ internal fun ReviewRecovery(t: Trip, quote: ReviewQuote) {
     var useLocal by remember(quote) { mutableStateOf(false) }
     when {
         quote.unknown -> {
-            Note("No usable reply", "OpenAI may have charged for the last request. Check usage before you try again.")
-            CheckUsage()
+            Note("No usable reply", "${t.provider.company} may have charged for the last request. Check usage before you try again.")
+            CheckUsage(t)
         }
         quote.finished -> BodyCopy(if (quote.partial) "This review has finished. Open the picks without another charge."
-            else "This review returned no picks. OpenAI may still charge for it. Choose manually or change the selection.")
+            else "This review returned no picks. ${t.provider.company} may still charge for it. Choose manually or change the selection.")
         quote.completed > 0 -> BodyCopy(pluralStringResource(R.plurals.approval_completed, quote.completed, quote.completed))
         t.reviewState.pending.isNotBlank() -> {
             Note("An earlier selection has unfinished work", "Changing the selection starts a separate review. Check usage before sending these previews.")
-            CheckUsage()
+            CheckUsage(t)
         }
     }
     if (quote.partial) {
@@ -48,7 +48,7 @@ internal fun ReviewRecovery(t: Trip, quote: ReviewQuote) {
     }
     if (useLocal) ApprovalDialog({ useLocal = false }) {
         Title(if (quote.finished) "Open " else "Use partial ", "picks?", 30)
-        BodyCopy("Open up to ${t.imports.target} picks from the available results. This sends nothing to OpenAI.")
+        BodyCopy("Open up to ${t.imports.target} picks from the available results. This sends nothing to ${t.provider.company}.")
         PreviousDraft(t) { useLocal = false }
         Action("Open picks") { useLocal = false; t.usePartialReview() }
         Link("Cancel") { useLocal = false }
@@ -67,24 +67,24 @@ internal fun ReviewConsent(t: Trip, quote: ReviewQuote, close: () -> Unit,
     val unseen = t.selected.count { it.digest !in t.imports.inspected }
     val flagged = t.selected.count { it.photo.uri in t.imports.sensitive }
     ApprovalDialog(close) {
-        Title(if (remaining) "Continue with " else "Send to ", "OpenAI?", 30)
-        Text("$previews approved · ${Vision.DISPLAY_MODEL}", fontWeight = Bold)
+        Title(if (remaining) "Continue with " else "Send to ", "${t.provider.company}?", 30)
+        Text("$previews approved · ${t.provider.title}", fontWeight = Bold)
         Text(quote.estimate, fontWeight = Bold, color = Blue)
         if (remaining) {
             BodyCopy(pluralStringResource(R.plurals.approval_completed, quote.completed, quote.completed))
             BodyCopy("Triptych skips completed batches. The estimate covers only the remaining work.")
         }
-        BodyCopy("Up to $requests · About ${quote.upload} to upload. Your OpenAI API account pays.")
+        BodyCopy("Up to $requests · About ${quote.upload} to upload. Your ${t.provider.company} API account pays.")
         if (t.hasKey) {
-            BodyCopy("Key added for this session. OpenAI checks access when you send.", true)
+            BodyCopy("Key added for this session. ${t.provider.company} checks access when you send.", true)
             Link("Change API key") { close(); t.addKey(Step.APPROVE) }
         }
         if (quote.unknown) {
-            Note("Another charge is possible", "OpenAI may have processed the last request. Triptych has no usable reply.")
-            CheckUsage()
-            if (quote.available) CheckRow("Retry that request even if OpenAI charges again", retry) { retry = it }
+            Note("Another charge is possible", "${t.provider.company} may have processed the last request. Triptych has no usable reply.")
+            CheckUsage(t)
+            if (quote.available) CheckRow("Retry that request even if ${t.provider.company} charges again", retry) { retry = it }
         } else {
-            BodyCopy("If you lose the connection, OpenAI may charge even if no reply arrives. Triptych won’t retry on its own.", true)
+            BodyCopy("If you lose the connection, ${t.provider.company} may charge even if no reply arrives. Triptych won’t retry on its own.", true)
         }
         if (quote.large) {
             Note("Review in batches", "This can take several minutes and cost more than the shortlist. Triptych sends finalists again for comparison. If it stops, you may have only partial picks.")
@@ -96,11 +96,11 @@ internal fun ReviewConsent(t: Trip, quote: ReviewQuote, close: () -> Unit,
         BodyCopy("Faces, places and documents may be recognisable.")
         Link("Inspect approved previews") { showApproved() }
         BodyCopy("Triptych sends still JPEGs up to 512 px and relative trip days. Filenames and GPS tags stay on your phone.", true)
-        BodyCopy("OpenAI can suggest up to ${t.imports.target} picks. It can charge even if it returns none.", true)
-        if (quote.available) Link(if (details) "Hide estimate and privacy details" else "How we estimate and what OpenAI keeps") { details = !details }
+        BodyCopy("${t.provider.company} can suggest up to ${t.imports.target} picks. It can charge even if it returns none.", true)
+        if (quote.available) Link(if (details) "Hide estimate and privacy details" else "Estimate and privacy details") { details = !details }
         if (details || !quote.available) {
             BodyCopy(quote.details, true)
-            BodyCopy("Triptych asks OpenAI not to store the response. OpenAI may retain request data for safety checks.", true)
+            BodyCopy("Your provider may retain request data under its policy. OpenCode routes requests to its inference providers.", true)
         }
         if (quote.available && t.hasKey) {
             PreviousDraft(t, close)

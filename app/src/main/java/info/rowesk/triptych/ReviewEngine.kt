@@ -54,25 +54,25 @@ internal class ReviewEngine(
             .put("uncertain",uncertain).put("attempts",attempts)
         val receipt = buildString {
             append(LocalDateTime.now().format(DateTimeFormatter.ofPattern("d MMM yyyy HH:mm")))
-            append(" · ${Vision.DISPLAY_MODEL} · ${plan.images.size} approved previews. ")
+            append(" · ${plan.provider.title} · ${plan.images.size} approved previews. ")
             append("$completed completed, $attempts attempted. $submissions previews in completed requests including comparisons. ")
             if (usage.isEmpty()) append("No token usage reported.")
             else {
-                append("OpenAI reported ${usage.sumOf { it.input }} input and ${usage.sumOf { it.output }} output tokens")
+                append("${plan.provider.company} reported ${usage.sumOf { it.input }} input and ${usage.sumOf { it.output }} output tokens")
                 append(" for ${usage.size} of $completed replies. ")
                 if (TerraPrice.current(today())) {
-                    val cost = usage.sumOf { TerraPrice.usd(it.input,it.output,it.cached) }
+                    val cost = usage.sumOf { plan.provider.cost(it.input,it.output,it.cached) }
                     append("Estimated USD ${TerraPrice.format(cost)} for reported usage.")
                 }
             }
-            if (uncertain) append(" The last request may have been charged. Check OpenAI usage before retrying.")
-            else if (attempts > completed) append(" Check OpenAI usage for any other charges.")
+            if (uncertain) append(" The last request may have been charged. Check ${plan.provider.company} usage before retrying.")
+            else if (attempts > completed) append(" Check ${plan.provider.company} usage for any other charges.")
             if (skipped > 0) append(" $warning")
         }
         try {
             persist(Checkpoint(progress,json.toString(),receipt))
         } catch (_: Exception) {
-            throw ReviewError("Could not save review progress. Free some space and check OpenAI usage before retrying.")
+            throw ReviewError("Could not save review progress. Free some space and check ${plan.provider.company} usage before retrying.")
         }
     }
 
@@ -153,12 +153,12 @@ internal class ReviewEngine(
             } catch (failure: UncertainReview) {
                 throw ReviewError("${failure.explanation} You may have been charged. Check usage before retrying.")
             } catch (_: Exception) {
-                throw ReviewError("No reply arrived. The connection or OpenAI service may have failed. You may have been charged. Check usage before trying again.")
+                throw ReviewError("No reply arrived. The connection or ${plan.provider.company} service may have failed. You may have been charged. Check usage before trying again.")
             }
             val reply = try {
-                Vision.read(response,current.map { plan.images[it].photo },target = plan.target)
+                Vision.read(response,current.map { plan.images[it].photo },target = plan.target, provider = plan.provider)
             } catch (_: Exception) {
-                throw ReviewError("OpenAI returned an incomplete or unusable review. You may have been charged. Check usage before retrying.")
+                throw ReviewError("${plan.provider.company} returned an incomplete or unusable review. You may have been charged. Check usage before retrying.")
             }
             advance(encode(reply))
             save()
@@ -166,7 +166,7 @@ internal class ReviewEngine(
         // An empty final comparison must not silently replace the old draft
         // with first-round nominees. Keep them available by explicit choice.
         if (nominees.isEmpty() && previous.isNotEmpty())
-            throw ReviewError("Terra returned no final picks. OpenAI may still charge for the review. You can use the earlier picks locally.")
+            throw ReviewError("${plan.provider.title} returned no final picks. ${plan.provider.company} may still charge for the review. You can use the earlier picks locally.")
         return album
     }
 }

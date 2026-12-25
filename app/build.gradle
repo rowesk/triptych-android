@@ -4,24 +4,36 @@ plugins {
     id 'org.jetbrains.kotlin.plugin.compose' version '2.1.20'
 }
 
+def offlineOnly = project.hasProperty("offlineOnly")
 android {
     namespace 'info.rowesk.triptych'
     compileSdk 36
     defaultConfig {
         applicationId 'info.rowesk.triptych'
-        applicationIdSuffix ".offline"
-        versionNameSuffix "-offline"
+        if (offlineOnly) {
+            applicationIdSuffix ".offline"
+            versionNameSuffix "-offline"
+        } else if (project.hasProperty("previewApp")) {
+            applicationIdSuffix ".preview"
+            versionNameSuffix "-preview"
+        }
+        buildConfigField 'boolean', 'CLOUD_AVAILABLE', (!offlineOnly).toString()
+        manifestPlaceholders = [appTitle: offlineOnly ? 'Triptych Offline' : (project.hasProperty("previewApp") ? "Triptych Preview" : "Triptych")]
         if (project.hasProperty('arm64Only')) {
             ndk { abiFilters 'arm64-v8a' }
         }
         minSdk 29
         targetSdk 36
-        versionCode 4
+        versionCode 5
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionName '0.4.0'
+        versionName '0.5.0'
     }
     packaging { jniLibs { useLegacyPackaging = true } }
-    buildFeatures { compose true }
+    buildFeatures { compose true; buildConfig true }
+    if (offlineOnly) {
+        sourceSets.debug.manifest.srcFile 'src/offline/AndroidManifest.xml'
+        sourceSets.release.manifest.srcFile 'src/offline/AndroidManifest.xml'
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

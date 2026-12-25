@@ -79,6 +79,16 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
         group = ViewGroup.PREVIEWS
         t.fullReview(!imports.full)
     }
+    val quote = if (BuildConfig.CLOUD_AVAILABLE && t.hasKey && approved > 0)
+        key(t.previews,t.excluded,t.provider,imports.target,t.reviewState.revision) {
+            val items = remember { t.selected }
+            produceState<ReviewQuote?>(null) {
+                value = withContext(Dispatchers.Default) { t.reviewQuote(items) }
+            }.value
+        } else null
+    var confirm by remember(quote) { mutableStateOf(false) }
+    if (confirm && quote != null) ReviewConsent(t, quote, { confirm = false },
+        { confirm = false; changeScope() }, { confirm = false; group = ViewGroup.APPROVED })
     var replace by remember { mutableStateOf(false) }
     if (replace) AlertDialog(
         onDismissRequest = { replace = false },
@@ -88,8 +98,13 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
         dismissButton = { Link("Cancel") { replace = false } }
     )
     @Composable fun pickButton() {
-        Action("Pick on this phone", approved > 0) {
-            if (t.hasDraft) replace = true else t.pickOnDevice()
+        Column {
+            Action("Pick on this phone", approved > 0) {
+                if (t.hasDraft) replace = true else t.pickOnDevice()
+            }
+            if (quote != null && !quote.finished) {
+                Link("Review with ${t.provider.title}") { confirm = true }
+            }
         }
     }
 
@@ -127,6 +142,8 @@ internal fun Approval(t: Trip, addMore: () -> Unit) {
                             Link(if (imports.full) "Use the shortlist" else "Include all eligible photos") { changeScope() }
                             if (!imports.full) BodyCopy("Checking all ${photoCount(imports.eligible.size)} may take several minutes and use more battery.", true)
                         }
+                        if (quote != null) ReviewRecovery(t,quote)
+                        if (BuildConfig.CLOUD_AVAILABLE) Link("AI settings") { t.addKey(Step.APPROVE) }
                         if (!pinButton) pickButton()
                         when (group) {
                             ViewGroup.PRIVATE -> Note("Check these photos", "Filenames suggest possible screenshots or documents. Exclude anything private. The check can miss sensitive photos.")

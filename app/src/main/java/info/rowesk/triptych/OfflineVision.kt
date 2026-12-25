@@ -79,7 +79,7 @@ internal class OfflineVision(context: Context) : Closeable {
                     contrast.toDouble()/count.coerceAtLeast(1),
                     box.left == 0 || box.top == 0 || box.right == bitmap.width || box.bottom == bitmap.height)
             }
-            return Signals(embed(bitmap), subjects, people)
+            return Signals(embed(bitmap), subjects, people, Composition.measure(rgb, 224))
         } finally { bitmap.recycle() }
     }
 

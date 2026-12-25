@@ -13,7 +13,8 @@ internal data class Portrait(val eyes: Float?, val smile: Float?, val detail: Do
     }
 }
 
-internal data class Signals(val vector: FloatArray, val labels: Set<String>, val faces: List<Portrait>) {
+internal data class Signals(val vector: FloatArray, val labels: Set<String>, val faces: List<Portrait>,
+    val composition: Composition = Composition()) {
     val subject = when {
         labels.firstOrNull() in setOf("porcelain","watercolor paint","sculpture","statue") -> "art"
         faces.isNotEmpty() -> "people"
@@ -46,21 +47,36 @@ internal data class Signals(val vector: FloatArray, val labels: Set<String>, val
     }
 }
 
+private val scenicRoles = setOf("place","evening")
+
 private class Shot(val candidate: Candidate, val signals: Signals) {
     val photo = candidate.photo
     val day = photo.time.takeIf { it > 0 }?.localDate()
     val topic = if (candidate.light < 85 && signals.subject in setOf("streets","coast","landscape")) "evening" else signals.subject
-    val quality = candidate.quality().let { it.coerceAtMost(2.65) + .22*(it-2.65).coerceAtLeast(0.0) } +
+    val role = when (topic) {
+        "streets","landscape","coast","architecture","boats" -> "place"
+        "art","flowers","food" -> "detail"
+        "people","evening" -> topic
+        else -> "activity"
+    }
+    val quality = signals.composition.score + candidate.quality().let { it.coerceAtMost(2.65) + .22*(it-2.65).coerceAtLeast(0.0) } +
         if (topic != "people") 0.0 else .50 + signals.faces.map { it.score }.average() +
             min(0.0,signals.faces.minOf { it.score }) * .45
     var nearest = 0.0
     var neighbour: Shot? = null
     var proximity = 0.0
+    var repeatedView = 0.0
     var duplicate = false
+    private fun proximityFor(pick: Shot) = 1.0 - abs(photo.time - pick.photo.time) / 900_000.0
     fun compare(pick: Shot) {
         val time = day != null && pick.day != null && abs(photo.time-pick.photo.time) < 900_000
-        if (time) proximity = max(proximity, 1.0 - abs(photo.time - pick.photo.time) / 900_000.0)
+        if (time) proximity = max(proximity, proximityFor(pick))
         val similarity = signals.similarity(pick.signals)
+        // Closely spaced views of the same setting compete for one slot, even
+        // when a different foreground object changes the strongest label.
+        if (time && role in scenicRoles && pick.role in scenicRoles) {
+            repeatedView = max(repeatedView, proximityFor(pick) * similarity)
+        }
         val same = candidate.sameScene(pick.candidate)
         duplicate = duplicate || same || similarity > .935
         val tags = signals.labels
@@ -81,9 +97,84 @@ private class Shot(val candidate: Candidate, val signals: Signals) {
     fun reason() = when {
         topic == "people" && signals.faces.any { (it.smile ?: 0f) > .78f } -> "A smile stood out in this frame."
         topic == "people" && signals.faces.all { (it.eyes ?: 0f) > .75f } -> "The visible faces look clear and alert."
-        topic != null -> "Selected for a different view of your trip."
+        signals.composition.separation > .6 && signals.composition.edgePull < .15 ->
+            "The detail stands out against a quieter background."
+        signals.composition.range > .8 && signals.composition.clipping < .1 ->
+            "This frame keeps detail in both the light and dark areas."
+        role == "detail" -> "A closer look between wider views."
+        topic == "evening" -> "A change of light from the daytime views."
         else -> "Selected for detail, light and timing."
     }
+}
+
+// Bound reordering to nearby frames in one outing. Optimise the whole
+// sequence within each window, rather than choosing the next frame greedily.
+private fun sequence(picks: List<Shot>, opening: Shot?, closing: Shot?): List<Shot> {
+    val result = mutableListOf<Shot>()
+    val outings = mutableListOf<MutableList<Shot>>()
+    for (shot in picks.sortedWith(compareBy(photoOrder) { it.photo })) {
+        val prev = outings.lastOrNull()?.last()
+        if (prev == null || prev.day != shot.day || shot.photo.time-prev.photo.time > 90*60_000L)
+            outings.add(mutableListOf())
+        outings.last().add(shot)
+    }
+    for (outing in outings) for (window in outing.chunked(6)) {
+        val n = window.size
+        if (n == 1) { result += window; continue }
+        val previous = result.lastOrNull()
+        val scores = Array(n+1) { i -> DoubleArray(n) { j ->
+            val before = if (i == n) previous else window[i]
+            val next = window[j]
+            if (before == null) 0.0 else {
+                val visual = before.signals.similarity(next.signals)
+                val temperature = abs(before.signals.composition.warmth-next.signals.composition.warmth)
+                val rhythm = when {
+                    before.topic != null && before.topic == next.topic -> -.76
+                    before.role == next.role -> -.28
+                    before.role == "place" && next.role == "people" -> .28
+                    before.role == "people" && next.role == "detail" -> .20
+                    else -> .08
+                }
+                // The same view can receive different labels as the framing changes.
+                val repeat = max(0.0,visual-.26)*2.8
+                rhythm - repeat - .09*temperature
+            }
+        } }
+        val full = (1 shl n)-1
+        val memo = Array(full+1) { DoubleArray(n+1) { Double.NaN } }
+        val choice = Array(full) { IntArray(n+1) }
+        fun best(mask: Int, last: Int): Double {
+            if (mask == full) return 0.0
+            if (!memo[mask][last].isNaN()) return memo[mask][last]
+            val position = mask.countOneBits()
+            var value = Double.NEGATIVE_INFINITY
+            for (j in window.indices) {
+                if (mask and (1 shl j) != 0) continue
+                val shot = window[j]
+                val start = position == 0
+                val end = position == n-1
+                if (shot == opening && !start || shot == closing && !end) continue
+                val bookend = when {
+                    start && window.first() == outing.first() && shot.role == "place" -> .65
+                    end && window.last() == outing.last() && shot.role == "evening" -> .70
+                    else -> 0.0
+                }
+                val score = scores[last][j] + bookend - .15*abs(j-position) + best(mask or (1 shl j),j)
+                if (score > value) { value = score; choice[mask][last] = j }
+            }
+            memo[mask][last] = value
+            return value
+        }
+        best(0,n)
+        var mask = 0
+        var last = n
+        repeat(n) {
+            last = choice[mask][last]
+            result += window[last]
+            mask = mask or (1 shl last)
+        }
+    }
+    return result
 }
 
 // Update each candidate against only the newest pick. Even a full 5,000-photo
@@ -135,33 +226,30 @@ internal suspend fun curatedAlbum(
             val dayCount = days[it.day] ?: 0
             val variety = if (it.topic == null) 0.0 else if (topicCount == 0) .45 else -.18*sqrt(topicCount.toDouble())
             it.quality + variety - .33*sqrt(dayCount.toDouble()) -
-                .60*it.proximity - 2.6*max(0.0,it.nearest-.35)
+                .60*it.proximity - 2.4*it.repeatedView - 2.6*max(0.0,it.nearest-.35)
         } ?: break
         add(best)
     }
     if (picks.isEmpty()) throw ReviewError("No clear shots found. Pin a favourite or choose manually.")
     val alternatives = remaining.groupBy { it.neighbour }
-    // Keep days chronological. Establish the place first, then vary adjacent subjects.
-    val story = picks.sortedWith(compareBy(photoOrder) { it.photo }).groupBy { it.day }.values.flatMap { day ->
-        val pending = day.filterNot { it == closing || it == opening }.toMutableList()
-        val ordered = mutableListOf<Shot>()
-        if (opening != null && opening in day) ordered += opening
-        while (pending.isNotEmpty()) {
-            val next = if (ordered.isEmpty()) pending.firstOrNull { it.topic in setOf("coast","landscape","streets","architecture") }
-                else pending.take(3).firstOrNull { it.topic != ordered.last().topic }
-            ordered += (next ?: pending.first()).also { pending.remove(it) }
+    val story = sequence(picks, opening, closing)
+    return Album(story.mapIndexed { index, pick ->
+        val reason = when {
+            pick in pinned -> "You pinned this photo."
+            pick == opening && pick == story.first() -> "An early view to set the scene."
+            pick == closing && pick == story.last() -> "A final view from the end of your trip."
+            else -> pick.reason()
         }
-        if (closing != null && closing in day) ordered += closing
-        ordered
-    }
-    return Album(story.map { pick ->
-        val reason = if (pick in pinned) "You pinned this photo." else pick.reason()
+        val adjacent = listOfNotNull(story.getOrNull(index-1), story.getOrNull(index+1))
         val swaps = alternatives[pick].orEmpty().filter {
             it.candidate.light in 20..235 && it.candidate.focus >= max(3.0,pick.candidate.focus*.4) &&
                 (it.nearest >= .82 || (it.day != null && abs(it.photo.time-pick.photo.time) <= 1_800_000 &&
                     (it.nearest >= .60 || (it.nearest >= .51 && it.topic != null && it.topic == pick.topic))) ||
                     (it.day == null && it.nearest >= .68))
-        }.sortedByDescending { it.nearest*3 + it.quality }.take(6)
+        }.sortedByDescending {
+            val repeat = adjacent.maxOfOrNull { neighbour -> neighbour.signals.similarity(it.signals) } ?: 0.0
+            it.nearest*3 + it.quality - max(0.0,repeat-.4)
+        }.take(6)
         Moment(listOf(Frame(pick.photo,reason)) + swaps.map { Frame(it.photo,"Similar framing or subject to this pick.") })
     }, shortOf = target.takeIf { picks.size < it })
 }

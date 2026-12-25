@@ -68,4 +68,35 @@ class ApprovalTest {
         ui.onNodeWithText("Pick on this phone").assertIsEnabled()
         assertEquals(0, sends)
     }
+
+    @Test fun optionalReviewNeedsConsentAndKeepsLocalAction() {
+        org.junit.Assume.assumeTrue(BuildConfig.CLOUD_AVAILABLE)
+        val trip = ui.activity.trip
+        val source = Photo("content://triptych.test/session",0)
+        val preview = Preview(source,panorama(),512,64)
+        var sends = 0
+        ui.runOnIdle {
+            trip.transport = { _, _ -> sends++; error("Unexpected send") }
+            trip.imports.sources = listOf(source)
+            trip.previews = listOf(preview)
+            trip.go(Step.APPROVE)
+        }
+        ui.onNodeWithText("Pick on this phone").assertIsEnabled()
+        ui.onNodeWithText("AI settings").performScrollTo().performClick()
+        ui.onNodeWithText(Provider.SONNET.title).performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performScrollTo().performTextInput("sk-ant-" + "fixture".repeat(4))
+        ui.onNodeWithText("Use this key").performScrollTo().performClick()
+        val review = "Review with " + Provider.SONNET.title
+        ui.waitUntil(5000) { ui.onAllNodesWithText(review).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(review).performClick()
+        ui.onNodeWithText("Cancel").performScrollTo().performClick()
+        ui.onNodeWithText("Pick on this phone").assertIsEnabled()
+        ui.onNodeWithText("AI settings").performScrollTo().performClick()
+        ui.onNodeWithText("Remove API key").performScrollTo().performClick()
+        ui.runOnIdle {
+            assertFalse(trip.hasKey)
+            assertEquals(Step.APPROVE,trip.page)
+            assertEquals(0,sends)
+        }
+    }
 }

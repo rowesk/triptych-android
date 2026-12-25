@@ -67,7 +67,7 @@ class ReviewState(private val prefs: SharedPreferences) {
                 val summary = JSONObject().put("completed",state.completed).put("unknown",state.unknown)
                     .put("partial",state.partial).put("finished",state.finished).put("attempts",state.attempts)
                 val notice = when {
-                    state.unknown -> "OpenAI may have charged for a request. Check usage before retrying."
+                    state.unknown -> "${plan.provider.company} may have charged for a request. Check usage before retrying."
                     state.finished -> ""
                     state.completed > 0 -> "${state.completed} review requests complete. Check the remaining cost to continue."
                     else -> ""
@@ -89,7 +89,7 @@ class ReviewState(private val prefs: SharedPreferences) {
 
 private fun Trip.reviewPlan(previews: List<Preview>, target: Int = imports.target) = ReviewPlan(previews.map {
     ReviewImage(it.photo,it.width,it.height,it.size,it.digest)
-},target)
+},target,provider)
 
 fun Trip.reviewQuote(approved: List<Preview> = selected): ReviewQuote {
     val plan = reviewPlan(approved)
@@ -107,11 +107,13 @@ fun Trip.usePartialReview() {
 }
 
 fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confirmation: ReviewQuote? = null) {
+    if (transport == null && (!BuildConfig.CLOUD_AVAILABLE || confirmation == null)) return
     if (page != Step.APPROVE || reviewState.running) return
     val approved = selected
     if (approved.isEmpty()) return
     if (key.isEmpty()) { addKey(Step.APPROVE); return }
     val sessionKey = key
+    val selectedProvider = provider
     val requested = imports.target
     work("Checking your review") {
         reviewState.running = true
@@ -125,28 +127,30 @@ fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confir
                 if (quote.large && (!allowLarge || confirmation == null))
                     throw ReviewError("Check the full review cost and confirm all requests first.")
                 if (quote.unknown && (!allowRetry || confirmation == null))
-                    throw ReviewError("Check OpenAI usage before approving a new charge.")
+                    throw ReviewError("Check ${provider.company} usage before approving a new charge.")
                 val album = engine.run(confirmation ?: quote,allowRetry,
                     prepare = { ids, _ ->
                         currentCoroutineContext().ensureActive()
                         if (reviewState.stopping) throw ReviewError("Review paused. Nothing else will be sent.")
                         verifySources(ids.map { approved[it] })
                         currentCoroutineContext().ensureActive()
-                        if (reviewState.stopping || page != Step.APPROVE || selected != approved || imports.target != requested || key != sessionKey)
+                        if (reviewState.stopping || page != Step.APPROVE || selected != approved || imports.target != requested || key != sessionKey || provider != selectedProvider)
                             throw ReviewError("Review paused. Check the selection before continuing.")
                     },
                     post = { ids, number ->
                         if (reviewState.stopping) throw ReviewError("Review paused. Nothing else will be sent.")
                         val batch = ids.map { approved[it] }
                         val days = ids.map { plan.days[it] }
-                        val bytes = Vision.size(days,batch.map { it.size },requested)
+                        val bytes = Vision.size(days,batch.map { it.size },requested,plan.provider)
                         val step = "request $number of up to ${plan.maximum}"
                         progress = "Sending ${ids.size} previews · $step"
-                        val write = { stream: java.io.OutputStream -> Vision.write(stream,days,requested) { batch[it].jpeg } }
-                        val waiting = { progress = "Waiting for Terra · $step" }
+                        val write = { stream: java.io.OutputStream -> Vision.write(stream,days,requested,plan.provider) { batch[it].jpeg } }
+                        val waiting = { progress = "Waiting for ${plan.provider.title} · $step" }
                         val fixture = transport
-                        if (fixture == null) Vision.send(sessionKey,bytes,write,waiting)
-                        else {
+                        if (fixture == null) {
+                            if (BuildConfig.CLOUD_AVAILABLE) Vision.send(plan.provider,sessionKey,bytes,write,waiting)
+                            else throw ReviewError("Online review is disabled in this build.")
+                        } else {
                             val body = ByteArrayOutputStream(bytes.toInt()).also(write).toByteArray()
                             waiting()
                             fixture(sessionKey,body)
@@ -155,7 +159,7 @@ fun Trip.review(allowLarge: Boolean = false, allowRetry: Boolean = false, confir
                 album to engine.warning
             }
             if (result.first.moments.isEmpty())
-                throw ReviewError("Terra found no strong picks. OpenAI may have charged for the review. Choose your own photos or change the selection.")
+                throw ReviewError("${provider.title} found no strong picks. ${provider.company} may have charged for the review. Choose your own photos or change the selection.")
             acceptResult(result.first.copy(shortOf = requested.takeIf { result.first.moments.size < it }))
             if (result.second.isNotEmpty()) error = result.second
         } finally {

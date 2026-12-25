@@ -2,9 +2,9 @@
   <img src="docs/cover.webp" width="100%" alt="Triptych for Android. Your holiday, beautifully edited.">
 </p>
 
-# Triptych Offline
+# Triptych for Android
 
-This experimental branch installs alongside Triptych under a separate app ID. It runs on Android 10 or newer. The public GitHub release still uses the original picker. [See the benchmark and limitations](docs/OFFLINE.md).
+On this branch, Triptych picks your album on your phone by default. It runs on Android 10 or newer. The public GitHub release still uses the original picker. [See the benchmark and limitations](docs/OFFLINE.md).
 
 ## The holiday edit
 
@@ -28,7 +28,9 @@ These Android 15 emulator screenshots show the offline picker running on the gen
 
 Triptych runs bundled Google ML Kit models on approved previews. Face measurements help distinguish blinks from smiles. Labels describe subjects, and a MobileNet image embedding helps group similar views. The picker balances visual quality, time and variety. It can miss people, mislabel objects and repeat a landmark. Check the album before sharing.
 
-The APK has no internet permission. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md).
+In **Settings**, you can add a session key for OpenAI GPT-6.1 Terra, Anthropic Claude Sonnet 5.6 or DeepSeek V4.1 Flash through OpenCode. This adds a second review button. You see the cost estimate and confirm before any previews leave the app for review. **Pick on this phone** still runs locally.
+
+The standard build has internet permission. The optional offline-only build removes it. Keep your photos on the phone for offline use. A gallery provider can fetch cloud files independently. [Privacy details](docs/PRIVACY.md).
 
 <details>
 <summary><strong>Build and test from source</strong></summary>
@@ -39,7 +41,7 @@ Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Open the project in 
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
-The debug APK lands in <code>app/build/outputs/apk/debug/</code>. Add <code>-Parm64Only</code> for a smaller ARM64 build. The package name is <code>info.rowesk.triptych.offline</code>.
+The debug APK lands in <code>app/build/outputs/apk/debug/</code>. Add <code>-Parm64Only</code> for a smaller ARM64 build. Use <code>-PpreviewApp</code> to install alongside the published app as <code>info.rowesk.triptych.preview</code>. Use <code>-PofflineOnly</code> for <code>info.rowesk.triptych.offline</code> with no provider settings or internet permission.
 
 With just one disposable emulator connected, run the device suite.
 
@@ -47,7 +49,7 @@ With just one disposable emulator connected, run the device suite.
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-The tests use 81 generated images and the bundled models. Legacy review tests use a replacement transport. They need no API key. The full fixture set lives in the Android test package. The welcome screen uses three images from the same shoot.
+The tests use 81 generated images and the bundled models. Provider tests use a replacement transport. They need no API key. The full fixture set lives in the Android test package. The welcome screen uses three images from the same shoot.
 
 </details>
 

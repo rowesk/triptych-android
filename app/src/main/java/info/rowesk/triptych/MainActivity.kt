@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
             t.reviewState.stopping && reviewing -> BodyCopy(stringResource(R.string.find_stopping_review))
             t.saving.stopping && t.saving.running -> BodyCopy(stringResource(R.string.find_stopping_save))
             else -> {
-                if (reviewing) BodyCopy(stringResource(R.string.find_reviewing, Vision.DISPLAY_MODEL))
+                if (reviewing) BodyCopy(stringResource(R.string.find_reviewing, t.provider.title))
                 else if (!t.canCancel) BodyCopy(stringResource(R.string.find_working))
                 if (t.canCancel) Link(stringResource(when {
                     reviewing -> R.string.find_stop_batch

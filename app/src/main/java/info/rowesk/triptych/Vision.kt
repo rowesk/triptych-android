@@ -47,8 +47,20 @@ object Vision {
     private fun array(items: JSONObject, max: Int) = JSONObject().put("type", "array")
         .put("items", items).put("maxItems", max)
 
-    private fun header(target: Int): ByteArray {
+    private fun header(target: Int, provider: Provider): ByteArray {
         require(target in 1..MAX_PICKS)
+        if (provider != Provider.TERRA) {
+            val prompt = instructions(target) + """
+                Return only a JSON object with this shape, using integer photo IDs.
+                {"moments":[{"pick":{"id":1,"reason":"..."},"alternatives":[{"id":2,"reason":"..."}]}]}
+            """.trimIndent().let { "\n" + it }
+            val options = JSONObject().put("model",provider.model).put("max_tokens",outputLimit(target))
+            if (provider == Provider.SONNET) options.put("system",prompt)
+            else options.put("response_format",JSONObject().put("type","json_object"))
+            val system = if (provider == Provider.FLASH)
+                JSONObject().put("role","system").put("content",prompt).toString() + "," else ""
+            return (options.toString().dropLast(1) + ""","messages":[${system}{"role":"user","content":[""").toByteArray()
+        }
         val frame = shape("id" to JSONObject().put("type", "integer"),
             "reason" to JSONObject().put("type", "string"))
         val moment = shape("pick" to frame, "alternatives" to array(frame, 6))
@@ -62,31 +74,38 @@ object Vision {
         return (options.toString().dropLast(1) + ""","input":[{"role":"user","content":[""").toByteArray()
     }
     private val trailer = "]}]}".toByteArray()
-    private const val IMAGE_END = "\"}"
+    private fun end(provider: Provider) = if (provider == Provider.TERRA) "\"}" else "\"}}"
     private fun label(index: Int, day: Int) = "Photo ${index + 1}, day ${if (day == 0) "unknown" else day}"
-    private fun part(index: Int, day: Int) =
-        (if (index == 0) "" else ",") +
-            """{"type":"input_text","text":"${label(index,day)}"},{"type":"input_image","detail":"high","image_url":"data:image/jpeg;base64,"""
+    private fun part(index: Int, day: Int, provider: Provider): String {
+        val comma = if (index == 0) "" else ","
+        val type = if (provider == Provider.TERRA) "input_text" else "text"
+        val prefix = """$comma{"type":"$type","text":"${label(index,day)}"},"""
+        return prefix + when (provider) {
+            Provider.TERRA -> """{"type":"input_image","detail":"high","image_url":"data:image/jpeg;base64,"""
+            Provider.SONNET -> """{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":""""
+            Provider.FLASH -> """{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"""
+        }
+    }
 
     // Only ASCII appears in the per-image JSON. Base64 never needs JSON escaping.
-    internal fun size(days: List<Int>, jpegSizes: List<Int>, target: Int = DEFAULT_PICKS): Long {
+    internal fun size(days: List<Int>, jpegSizes: List<Int>, target: Int = DEFAULT_PICKS, provider: Provider = Provider.TERRA): Long {
         require(days.size in 1..MAX_PHOTOS && days.size == jpegSizes.size)
-        return header(target).size + trailer.size + days.indices.sumOf { i ->
-            part(i,days[i]).length + IMAGE_END.length + (jpegSizes[i] + 2L) / 3 * 4
+        return header(target,provider).size + trailer.size + days.indices.sumOf { i ->
+            part(i,days[i],provider).length + end(provider).length + (jpegSizes[i] + 2L) / 3 * 4
         }
     }
 
     // Include instructions, schema, message formatting and the labels in each estimate.
-    internal fun textTokens(days: List<Int>, target: Int = DEFAULT_PICKS): Int =
-        (header(target).size + trailer.size + 2) / 3 + days.indices.sumOf { (label(it,days[it]).length + 2) / 3 + 8 }
+    internal fun textTokens(days: List<Int>, target: Int = DEFAULT_PICKS, provider: Provider = Provider.TERRA): Int =
+        (header(target,provider).size + trailer.size + 2) / 3 + days.indices.sumOf { (label(it,days[it]).length + 2) / 3 + 8 }
 
-    internal fun write(output: OutputStream, days: List<Int>, target: Int = DEFAULT_PICKS, jpeg: (Int) -> ByteArray) {
+    internal fun write(output: OutputStream, days: List<Int>, target: Int = DEFAULT_PICKS, provider: Provider = Provider.TERRA, jpeg: (Int) -> ByteArray) {
         require(days.size in 1..MAX_PHOTOS)
-        output.write(header(target))
+        output.write(header(target,provider))
         days.forEachIndexed { i, day ->
-            output.write(part(i,day).toByteArray())
+            output.write(part(i,day,provider).toByteArray())
             output.write(Base64.getEncoder().encode(jpeg(i)))
-            output.write(IMAGE_END.toByteArray())
+            output.write(end(provider).toByteArray())
         }
         output.write(trailer)
     }
@@ -129,8 +148,8 @@ object Vision {
     }
 
     // Disconnect even if the socket stalls during a write or the server trickles data.
-    internal fun send(key: String, bytes: Long, write: (OutputStream) -> Unit, waiting: () -> Unit): String {
-        val connection = URL(ENDPOINT).openConnection() as HttpsURLConnection
+    internal fun send(provider: Provider, key: String, bytes: Long, write: (OutputStream) -> Unit, waiting: () -> Unit): String {
+        val connection = URL(provider.endpoint).openConnection() as HttpsURLConnection
         val timer = Executors.newSingleThreadScheduledExecutor()
         try {
             connection.requestMethod = "POST"
@@ -139,7 +158,7 @@ object Vision {
             connection.readTimeout = 150000
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(bytes)
-            connection.setRequestProperty("Authorization","Bearer $key")
+            provider.headers(key).forEach { (name,value) -> connection.setRequestProperty(name,value) }
             connection.setRequestProperty("Content-Type","application/json")
             timer.schedule({ connection.disconnect() }, 210, TimeUnit.SECONDS)
             connection.outputStream.buffered().use(write)
@@ -149,16 +168,16 @@ object Vision {
                 200 -> connection.inputStream.limitedText(2 * 1024 * 1024)
                 400, 401, 403, 404, 413, 422, 429 -> {
                     val body = runCatching { connection.errorStream?.limitedText(16384) }.getOrNull()
-                    throw ReviewError(rejected(status,body))
+                    throw ReviewError(rejected(status,body).replace("OpenAI",provider.company).replace(DISPLAY_MODEL,provider.title))
                 }
                 408, 504 -> throw SocketTimeoutException()
-                in 500..599 -> throw UncertainReview("OpenAI had a service error. Wait until the service recovers.")
-                else -> throw UncertainReview("OpenAI returned an unexpected reply. Triptych stopped the review.")
+                in 500..599 -> throw UncertainReview("${provider.company} had a service error. Wait until the service recovers.")
+                else -> throw UncertainReview("${provider.company} returned an unexpected reply. Triptych stopped the review.")
             }
         } catch (_: UnknownHostException) {
-            throw ReviewError("Could not reach OpenAI. Check your internet connection before trying again.")
+            throw ReviewError("Could not reach ${provider.company}. Check your internet connection before trying again.")
         } catch (_: SocketTimeoutException) {
-            throw UncertainReview("OpenAI did not reply in time.")
+            throw UncertainReview("${provider.company} did not reply in time.")
         } finally {
             timer.shutdownNow()
             connection.disconnect()
@@ -171,22 +190,9 @@ object Vision {
     // salvage independent valid picks, but never assigns an invalid ID to a photo.
     fun parse(response: String, photos: List<Photo>): Album = read(response,photos,false).album
 
-    internal fun read(response: String, photos: List<Photo>, recover: Boolean = true, target: Int = DEFAULT_PICKS): Reply {
+    internal fun read(response: String, photos: List<Photo>, recover: Boolean = true, target: Int = DEFAULT_PICKS, provider: Provider = Provider.TERRA): Reply {
         val data = JSONObject(response)
-        require(data.optString("status") == "completed")
-        val output = data.getJSONArray("output")
-        val texts = mutableListOf<String>()
-        for (i in 0 until output.length()) {
-            val message = output.getJSONObject(i)
-            if (message.optString("type") != "message") continue
-            val parts = message.getJSONArray("content")
-            for (j in 0 until parts.length()) {
-                val part = parts.getJSONObject(j)
-                require(part.optString("type") == "output_text")
-                texts.add(part.getString("text"))
-            }
-        }
-        val moments = JSONObject(texts.single()).getJSONArray("moments")
+        val moments = JSONObject(provider.text(data)).getJSONArray("moments")
         require(moments.length() <= target)
         val used = mutableSetOf<String>()
         var skipped = 0
@@ -212,6 +218,6 @@ object Vision {
             Moment(listOf(pick) + (0 until minOf(count,6)).mapNotNull { frame(others?.optJSONObject(it)) })
         })
         require(moments.length() == 0 || album.moments.isNotEmpty())
-        return Reply(album, skipped, Usage.read(data.optJSONObject("usage")))
+        return Reply(album, skipped, provider.usage(data))
     }
 }

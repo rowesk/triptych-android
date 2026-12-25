@@ -19,6 +19,8 @@ data class Area(val geo: Geo, val cover: Photo, val count: Int)
 class Trip(internal val app: Application) : AndroidViewModel(app) {
     internal val resolver = app.contentResolver
     internal val prefs = app.getSharedPreferences("project",0)
+    internal var provider by mutableStateOf(Provider.TERRA)
+        private set
     internal var key by mutableStateOf("")
     internal var transport: ((String, ByteArray) -> String)? = null
     private var afterKey = Step.SOURCE
@@ -90,16 +92,17 @@ class Trip(internal val app: Application) : AndroidViewModel(app) {
         afterKey = next
         go(Step.KEY)
     }
-    fun acceptKey(raw: String) {
+    internal fun acceptKey(raw: String, chosen: Provider = provider) {
         val text = raw.trim()
-        if (!text.startsWith("sk-") || text.length !in 20..512 || text.any { it.code !in 33..126 }) {
-            error = "Paste your complete OpenAI API key. It starts with sk-."
+        if (!chosen.accepts(text)) {
+            error = "Paste a valid ${chosen.company} API key. Check the selected provider."
             return
         }
+        provider = chosen
         key = text
         go(afterKey)
     }
-    fun forget() { key = ""; go(Step.WELCOME) }
+    fun forget() { key = ""; go(if (page == Step.KEY) afterKey else Step.WELCOME) }
     fun start() {
         discardImport()
         from = LocalDate.now().minusDays(6)

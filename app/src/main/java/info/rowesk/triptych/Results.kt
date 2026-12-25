@@ -104,10 +104,10 @@ private class GridDrag {
             val receipt = t.reviewState.receipt
             if (receipt.isNotBlank()) {
                 var show by remember { mutableStateOf(false) }
-                Link("Last OpenAI receipt") { show = true }
+                Link("Last AI review receipt") { show = true }
                 if (show) AlertDialog(
                     onDismissRequest = { show = false },
-                    title = { Text("Last OpenAI receipt") },
+                    title = { Text("Last AI review receipt") },
                     text = { Column(Modifier.verticalScroll(rememberScrollState())) {
                         BodyCopy("This covers your last review. Local picks and edits are free.")
                         Text(receipt)

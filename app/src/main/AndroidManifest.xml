@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/>
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <queries>
@@ -20,7 +20,7 @@
             <data android:mimeType="text/html"/>
         </intent>
     </queries>
-    <application android:label="Triptych Offline" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction" android:icon="@drawable/logo"
+    <application android:label="${appTitle}" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/extraction" android:icon="@drawable/logo"
         android:theme="@style/Theme.Triptych" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>

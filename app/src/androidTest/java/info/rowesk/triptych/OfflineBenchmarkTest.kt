@@ -15,7 +15,8 @@ class OfflineBenchmarkTest {
     private val resolver = context.contentResolver
 
     @Test fun bundledModelsAndAlbum() = runBlocking {
-        assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission("android.permission.INTERNET"))
+        assertEquals(if (BuildConfig.CLOUD_AVAILABLE) PackageManager.PERMISSION_GRANTED else PackageManager.PERMISSION_DENIED,
+            context.checkSelfPermission("android.permission.INTERNET"))
         val extra = InstrumentationRegistry.getArguments().getString("italy") == "yes"
         val dir = context.cacheDir.resolve("benchmark")
         val days = if (extra) dir.resolve("days").readLines() else emptyList()

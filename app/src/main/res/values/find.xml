@@ -77,7 +77,7 @@
     <string name="find_fewer">Choose fewer</string>
     <string name="find_home">Home</string>
     <string name="find_back">Back</string>
-    <string name="find_reviewing">%1$s compares focus, expressions and moments across your photos. Keep Triptych open. OpenAI may bill a request even if the connection drops.</string>
+    <string name="find_reviewing">%1$s compares focus, expressions and moments across your photos. Keep Triptych open. Your provider may bill a request even if the connection drops.</string>
     <string name="find_working">Keep Triptych open until this finishes.</string>
     <string name="find_stop_batch">Stop after this batch</string>
     <string name="find_stop_save">Stop after this photo</string>
@@ -89,10 +89,8 @@
     <string name="find_another">Choose another trip</string>
     <string name="find_start">Get started</string>
     <string name="find_welcome_detail">Pick your album size, from 1 to 100 photos. Swap your favourites and save full-size copies in a new album.</string>
-    <string name="find_account_detail">Works offline with photos on this phone. No account needed.</string>
     <string name="find_done">Close options</string>
     <string name="find_manage">Manage selections</string>
-    <string name="find_forget_key">Forget API key</string>
     <string name="find_discard">Discard unfinished selection</string>
     <string name="find_forget">Forget all selections</string>
     <string name="find_forget_title">Forget all selections?</string>
@@ -112,18 +110,6 @@
     <string name="find_review_dates">Review dates</string>
     <string name="find_dismiss">Dismiss</string>
     <string name="find_disable">Don’t suggest trips</string>
-    <string name="find_account">Your OpenAI account</string>
-    <string name="find_add_your">"Add your "</string>
-    <string name="find_key">API key.</string>
-    <string name="find_balance">Paste a dedicated project key here. OpenAI charges your API balance separately from a ChatGPT subscription.</string>
-    <string name="find_key_label">OpenAI API key</string>
-    <string name="find_key_hint">sk-…</string>
-    <string name="find_use_key">Use this key</string>
-    <string name="find_session">Only for this session</string>
-    <string name="find_session_detail">Triptych keeps your key in memory. OpenAI checks access only when you confirm a review. If Android restarts Triptych, paste the key again.</string>
-    <string name="find_create_key">Create a key at OpenAI</string>
-    <string name="find_browser">Open platform.openai.com/api-keys in your browser.</string>
-    <string name="find_return">Back to selection</string>
     <string name="find_places">"Which "</string>
     <string name="find_places_accent">places?</string>
     <string name="find_lost_tags">Photo or location access changed. Go back to your dates to check access and search again.</string>
@@ -146,7 +132,7 @@
     <string name="find_label_field">Local label</string>
     <string name="find_label_save">Save label</string>
     <string name="find_review_save">Check saved files</string>
-    <string name="find_stopping_review">Stopping after the current request. OpenAI may still charge for it. Keep Triptych open.</string>
+    <string name="find_stopping_review">Stopping after the current request. Your provider may still charge for it. Keep Triptych open.</string>
     <string name="find_stopping_save">Stopping after this photo. Keep Triptych open while the copy finishes.</string>
     <string name="find_in_progress">In progress</string>
     <string name="find_direct">Choose directly</string>
